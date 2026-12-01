@@ -59,11 +59,9 @@ type MainStruct struct {
 	}
 
 	// 4. Запускаем генератор на временной директории
-	oldArgs := os.Args
-	defer func() { os.Args = oldArgs }()
-	os.Args = []string{"reset", tempDir}
-
-	main()
+	if err := run(tempDir); err != nil {
+		t.Fatalf("генератор вернул неожиданную ошибку: %v", err)
+	}
 
 	// 5. Проверяем, что файл reset.gen.go создан
 	genPath := filepath.Join(modelsDir, "reset.gen.go")
@@ -169,4 +167,24 @@ func TestGeneratedResetBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatalf("сгенерированный код не прошёл тесты:\n%s\nошибка: %v", string(output), err)
 	}
+}
+
+func TestResetGenerator_Errors(t *testing.T) {
+	t.Run("non-existent directory", func(t *testing.T) {
+		if err := run(filepath.Join(t.TempDir(), "missing")); err == nil {
+			t.Fatal("ожидалась ошибка для несуществующей директории, но получили nil")
+		}
+	})
+
+	t.Run("invalid go syntax", func(t *testing.T) {
+		tempDir := t.TempDir()
+		badFile := filepath.Join(tempDir, "broken.go")
+		if err := os.WriteFile(badFile, []byte("package broken\nfunc ("), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := run(tempDir); err == nil {
+			t.Fatal("ожидалась ошибка парсинга синтаксиса, но получили nil")
+		}
+	})
 }

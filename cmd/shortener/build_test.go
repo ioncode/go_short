@@ -7,33 +7,6 @@ import (
 	"testing"
 )
 
-func TestValueOrDefault(t *testing.T) {
-	tests := []struct {
-		name string
-		val  string
-		want string
-	}{
-		{
-			name: "пустое значение возвращает N/A",
-			val:  "",
-			want: "N/A",
-		},
-		{
-			name: "непустое значение возвращается без изменений",
-			val:  "v1.0.0",
-			want: "v1.0.0",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := valueOrDefault(tt.val); got != tt.want {
-				t.Errorf("valueOrDefault(%q) = %q, want %q", tt.val, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestPrintBuildInfo(t *testing.T) {
 	// Сохраняем исходные значения глобальных переменных и восстанавливаем их после теста
 	origVersion, origDate, origCommit := buildVersion, buildDate, buildCommit
@@ -52,9 +25,9 @@ func TestPrintBuildInfo(t *testing.T) {
 	}{
 		{
 			name:    "значения по умолчанию (N/A)",
-			version: "",
-			date:    "",
-			commit:  "",
+			version: buildVersion,
+			date:    buildDate,
+			commit:  buildCommit,
 			want:    "Build version: N/A\nBuild date: N/A\nBuild commit: N/A\n",
 		},
 		{
@@ -67,7 +40,7 @@ func TestPrintBuildInfo(t *testing.T) {
 		{
 			name:    "частично заполненные значения",
 			version: "v0.1.0",
-			date:    "",
+			date:    buildDate,
 			commit:  "deadbeef",
 			want:    "Build version: v0.1.0\nBuild date: N/A\nBuild commit: deadbeef\n",
 		},

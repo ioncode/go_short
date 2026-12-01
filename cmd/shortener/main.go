@@ -20,22 +20,15 @@ import (
 )
 
 var (
-	buildVersion string
-	buildDate    string
-	buildCommit  string
+	buildVersion = "N/A"
+	buildDate    = "N/A"
+	buildCommit  = "N/A"
 )
 
 func printBuildInfo() {
-	fmt.Printf("Build version: %s\n", valueOrDefault(buildVersion))
-	fmt.Printf("Build date: %s\n", valueOrDefault(buildDate))
-	fmt.Printf("Build commit: %s\n", valueOrDefault(buildCommit))
-}
-
-func valueOrDefault(val string) string {
-	if val == "" {
-		return "N/A"
-	}
-	return val
+	fmt.Printf("Build version: %s\n", buildVersion)
+	fmt.Printf("Build date: %s\n", buildDate)
+	fmt.Printf("Build commit: %s\n", buildCommit)
 }
 
 func main() {

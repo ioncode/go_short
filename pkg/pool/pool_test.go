@@ -68,3 +68,38 @@ func TestPool_Concurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestPool_NilConstructor(t *testing.T) {
+	p := pool.New[*testObj](nil)
+
+	got := p.Get()
+	if got != nil {
+		t.Fatalf("ожидался nil при вызове Get() из пула с nil-конструктором, получено: %+v", got)
+	}
+
+	obj := &testObj{ID: 42}
+	p.Put(obj)
+
+	got = p.Get()
+	if got != obj {
+		t.Fatalf("ожидался возврат сохранённого объекта, получено: %+v", got)
+	}
+}
+
+func TestPool_ZeroValue(t *testing.T) {
+	var p pool.Pool[*testObj]
+
+	// Без проверки v == nil внутри Get() этот вызов вызвал бы панику
+	got := p.Get()
+	if got != nil {
+		t.Fatalf("ожидался nil при вызове Get() на zero-value Pool, получено: %+v", got)
+	}
+
+	obj := &testObj{ID: 100}
+	p.Put(obj)
+
+	got = p.Get()
+	if got != obj {
+		t.Fatalf("ожидался возврат сохранённого объекта из zero-value Pool, получено: %+v", got)
+	}
+}

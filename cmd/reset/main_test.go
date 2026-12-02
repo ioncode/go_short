@@ -26,6 +26,8 @@ func TestResetGeneratorEndToEnd(t *testing.T) {
 
 	sourceCode := `package models
 
+import "time"
+
 type NoResetStruct struct {
 	Value int
 }
@@ -51,6 +53,7 @@ type MainStruct struct {
 	ChildPtr    *ChildStruct
 	NilChildPtr *ChildStruct
 	Ignored     NoResetStruct
+	TimePtr *time.Time
 }
 `
 	sourcePath := filepath.Join(modelsDir, "models.go")
@@ -78,11 +81,15 @@ type MainStruct struct {
 	// 6. Создаём тест внутри временного проекта для проверки поведения Reset() в рантайме
 	runtimeTestCode := `package models
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestGeneratedResetBehavior(t *testing.T) {
 	str := "hello"
 	num := 42
+	now := time.Now()
 
 	obj := &MainStruct{
 		IntVal:   100,
@@ -92,6 +99,7 @@ func TestGeneratedResetBehavior(t *testing.T) {
 		StrPtr:   &str,
 		IntPtr:   &num,
 		NilPtr:   nil,
+		TimePtr:  &now,
 		SliceVal: []int{1, 2, 3, 4},
 		MapVal:   map[string]int{"a": 1, "b": 2},
 		ChildVal: ChildStruct{
@@ -111,6 +119,11 @@ func TestGeneratedResetBehavior(t *testing.T) {
 
 	// Вызываем сгенерированный метод
 	obj.Reset()
+
+	// проверяем поле-указатель на тип из стороннего пакета 
+	if obj.TimePtr == nil || !obj.TimePtr.IsZero() {
+		t.Errorf("TimePtr должен остаться не nil, но сброситься в нулевое время, получено: %v", obj.TimePtr)
+	}
 
 	// Проверяем примитивы
 	if obj.IntVal != 0 || obj.FloatVal != 0 || obj.StrVal != "" || obj.BoolVal != false {

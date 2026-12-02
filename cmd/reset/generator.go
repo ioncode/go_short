@@ -3,10 +3,11 @@ package main
 import (
 	"bytes"
 	_ "embed"
-	"go/format"
 	"os"
 	"path/filepath"
 	"text/template"
+
+	"golang.org/x/tools/imports"
 )
 
 //go:embed reset.go.tmpl
@@ -22,10 +23,11 @@ func generateFile(pkg *packageInfo) error {
 		return err
 	}
 
-	formatted, err := format.Source(buf.Bytes())
+	outPath := filepath.Join(pkg.Dir, "reset.gen.go")
+	formatted, err := imports.Process(outPath, buf.Bytes(), nil)
 	if err != nil {
 		return err
 	}
 
-	return os.WriteFile(filepath.Join(pkg.Dir, "reset.gen.go"), formatted, 0644)
+	return os.WriteFile(outPath, formatted, 0644)
 }

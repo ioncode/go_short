@@ -158,7 +158,7 @@ Dropped 109 nodes (cum <= 39.04MB)
 Для сборки сервиса с указанием версии, даты сборки и хэша коммита используйте флаг `-ldflags`:
 
 ```bash
-go build -ldflags "-X main.buildVersion=1.0.0 -X 'main.buildDate=\((date -u +\%Y-\%m-\%dT\%H:\%M:\%SZ)' -X main.buildCommit=\)(git rev-parse --short HEAD)" -o shortener ./cmd/shortener
+go build -ldflags "-X main.buildVersion=1.0.0 -X 'main.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)' -X main.buildCommit=$(git rev-parse --short HEAD)" -o shortener ./cmd/shortener
 ```
 
 Если флаги не переданы, значения по умолчанию выводятся как `N/A`.

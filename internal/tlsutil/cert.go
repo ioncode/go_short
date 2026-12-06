@@ -43,10 +43,10 @@ func NewSelfSignedConfig(serverAddr, baseURLHost string) (*tls.Config, error) {
 	}
 
 	var certPEM, keyPEM bytes.Buffer
-	if err := pem.Encode(&certPEM, &pem.Block{Type: "CERTIFICATE", Bytes: certDER}); err != nil {
+	if err = pem.Encode(&certPEM, &pem.Block{Type: "CERTIFICATE", Bytes: certDER}); err != nil {
 		return nil, fmt.Errorf("encode cert pem: %w", err)
 	}
-	if err := pem.Encode(&keyPEM, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(privateKey)}); err != nil {
+	if err = pem.Encode(&keyPEM, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(privateKey)}); err != nil {
 		return nil, fmt.Errorf("encode key pem: %w", err)
 	}
 

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +16,7 @@ type Config struct {
 	DataBaseDSN   string
 	AuditFile     string
 	AuditURL      string
+	EnableHTTPS   bool
 }
 
 // ParseFlags парсит переданные флаги командной строки и переменные окружения,
@@ -28,6 +30,7 @@ func ParseFlags() *Config {
 	flag.StringVar(&cfg.DataBaseDSN, "d", "", "параметры подключения к БД")
 	flag.StringVar(&cfg.AuditFile, "audit-file", "audit.json", "путь к файлу-приёмнику логов аудита")
 	flag.StringVar(&cfg.AuditURL, "audit-url", "", "URL удаленного сервера-приёмника логов аудита")
+	flag.BoolVar(&cfg.EnableHTTPS, "s", false, "включить HTTPS")
 	flag.Parse()
 
 	// Переопределяем из переменных окружения, если они заданы
@@ -48,6 +51,12 @@ func ParseFlags() *Config {
 	}
 	if envAuditURL := os.Getenv("AUDIT_URL"); envAuditURL != "" {
 		cfg.AuditURL = envAuditURL
+	}
+
+	if envEnableHTTPS := os.Getenv("ENABLE_HTTPS"); envEnableHTTPS != "" {
+		if val, err := strconv.ParseBool(envEnableHTTPS); err == nil {
+			cfg.EnableHTTPS = val
+		}
 	}
 
 	// Нормализация и автоподстановка схемы

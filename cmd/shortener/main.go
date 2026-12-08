@@ -52,7 +52,7 @@ func main() {
 
 	// 3. Создаем каналы для перехвата сигналов ОС (Ctrl+C, kill)
 	shutdownSignals := make(chan os.Signal, 1)
-	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGINT)
 
 	rootCtx, cancelApp := context.WithCancel(context.Background())
 	defer cancelApp()

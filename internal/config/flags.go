@@ -13,6 +13,7 @@ import (
 
 // Config содержит глобальные настройки конфигурации приложения.
 type Config struct {
+	ShortBaseURL  *url.URL `json:"-"`
 	ServerAddress string   `json:"server_address"`
 	BaseURL       string   `json:"base_url"`
 	StoragePath   string   `json:"file_storage_path"`
@@ -20,7 +21,6 @@ type Config struct {
 	AuditFile     string   `json:"audit_file"`
 	AuditURL      string   `json:"audit_url"`
 	EnableHTTPS   bool     `json:"enable_https"`
-	ShortBaseURL  *url.URL `json:"-"`
 }
 
 func defaultConfig() Config {

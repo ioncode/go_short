@@ -16,6 +16,7 @@ import (
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/pkg/http/request/payload"
 	"github.com/ioncode/httpcodec"
+	"github.com/stretchr/testify/require"
 )
 
 type MockService struct {
@@ -28,7 +29,9 @@ func (m *MockService) Short(url model.URL, user model.User) (model.ShortURL, err
 }
 func TestPost(t *testing.T) {
 
-	config.ParseFlags([]string{})
+	_, err := config.ParseFlags([]string{})
+	require.NoError(t, err)
+
 	tests := []struct {
 		mockBehavior   func(url string) (string, error) // 8 байт (указатель)
 		name           string                           // 16 байт (указатель + число)

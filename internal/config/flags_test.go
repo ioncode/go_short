@@ -10,7 +10,7 @@ import (
 )
 
 func TestParseFlags_Defaults(t *testing.T) {
-	cfg, err := ParseFlags([]string{""})
+	cfg, err := ParseFlags(nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, ":8080", cfg.ServerAddress)

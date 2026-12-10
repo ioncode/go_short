@@ -1,0 +1,9 @@
+{
+  "server_address": ":8080",
+  "base_url": "http://localhost:8080",
+  "file_storage_path": "storage.json",
+  "database_dsn": "",
+  "audit_file": "audit.json",
+  "audit_url": "",
+  "enable_https": false
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -32,16 +33,21 @@ func printBuildInfo() {
 
 func main() {
 	printBuildInfo()
-	// 1. Загружаем флаги конфигурации
-	cfg := config.ParseFlags()
-
-	// 2. Инициализируем глобальный логгер zap
+	// 1. Инициализируем глобальный логгер zap
 	if err := logger.Initialize("INFO"); err != nil {
 		log.Panic("Не удалось инициализировать логгер: ", err)
 	}
+
 	defer func() {
 		_ = logger.Sync() // Сбрасываем буфер логов перед закрытием
 	}()
+
+	// 2. Загружаем флаги конфигурации
+	cfg, err := config.ParseFlags(os.Args[1:])
+	if err != nil {
+		logger.Log.Error("Не удалось прочитать конфигурацию приложения", zap.Error(err))
+		return
+	}
 
 	logger.Log.Info("Запуск приложения",
 		zap.String("address", cfg.ServerAddress),

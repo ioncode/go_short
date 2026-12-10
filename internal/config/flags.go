@@ -34,34 +34,37 @@ func defaultConfig() Config {
 
 // ParseFlags парсит переданные флаги командной строки и переменные окружения,
 // а также выполняет нормализацию и валидацию критичных сетевых адресов.
-func ParseFlags() *Config {
+func ParseFlags(args []string) (*Config, error) {
 	cfg := defaultConfig()
 	var configPath string
+	fs := flag.NewFlagSet("shortener", flag.ContinueOnError)
 
-	flag.StringVar(&cfg.ServerAddress, "a", cfg.ServerAddress, "адрес запуска HTTP-сервера")
-	flag.StringVar(&cfg.BaseURL, "b", cfg.BaseURL, "базовый адрес сокращённого URL")
-	flag.StringVar(&cfg.StoragePath, "f", cfg.StoragePath, "путь к файлу хранения")
-	flag.StringVar(&cfg.DataBaseDSN, "d", cfg.DataBaseDSN, "строка подключения к БД")
-	flag.StringVar(&cfg.AuditFile, "audit-file", cfg.AuditFile, "файл логов аудита")
-	flag.StringVar(&cfg.AuditURL, "audit-url", cfg.AuditURL, "URL сервера аудита")
-	flag.BoolVar(&cfg.EnableHTTPS, "s", cfg.EnableHTTPS, "включить HTTPS")
-	flag.StringVar(&configPath, "c", "", "путь к JSON-конфигу")
-	flag.StringVar(&configPath, "config", "", "путь к JSON-конфигу")
-	flag.Parse()
+	fs.StringVar(&cfg.ServerAddress, "a", cfg.ServerAddress, "адрес запуска HTTP-сервера")
+	fs.StringVar(&cfg.BaseURL, "b", cfg.BaseURL, "базовый адрес сокращённого URL")
+	fs.StringVar(&cfg.StoragePath, "f", cfg.StoragePath, "путь к файлу хранения")
+	fs.StringVar(&cfg.DataBaseDSN, "d", cfg.DataBaseDSN, "строка подключения к БД")
+	fs.StringVar(&cfg.AuditFile, "audit-file", cfg.AuditFile, "файл логов аудита")
+	fs.StringVar(&cfg.AuditURL, "audit-url", cfg.AuditURL, "URL сервера аудита")
+	fs.BoolVar(&cfg.EnableHTTPS, "s", cfg.EnableHTTPS, "включить HTTPS")
+	fs.StringVar(&configPath, "c", "", "путь к JSON-конфигу")
+	fs.StringVar(&configPath, "config", "", "путь к JSON-конфигу")
+	if err := fs.Parse(args); err != nil {
+		return nil, fmt.Errorf("parse flags: %w", err)
+	}
 
 	// 1. Если указан файл конфига — загружаем поверх дефолтов и накатываем явно переданные флаги
 	if path := cmp.Or(os.Getenv("CONFIG"), configPath); path != "" {
 		fileCfg := defaultConfig()
 		data, err := os.ReadFile(path)
 		if err != nil {
-			panic(fmt.Sprintf("read config file: %v", err))
+			return nil, fmt.Errorf("read config file: %w", err)
 		}
 		if err := json.Unmarshal(data, &fileCfg); err != nil {
-			panic(fmt.Sprintf("parse config file: %v", err))
+			return nil, fmt.Errorf("parse config file: %w", err)
 		}
 
 		// Переносим поверх файла только те флаги, которые реально передали в CLI
-		flag.Visit(func(f *flag.Flag) {
+		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
 			case "a":
 				fileCfg.ServerAddress = cfg.ServerAddress
@@ -97,11 +100,11 @@ func ParseFlags() *Config {
 	cfg.AuditURL = normalizeURL(cfg.AuditURL)
 	parsedURL, err := url.Parse(normalizeURL(cfg.BaseURL))
 	if err != nil {
-		panic("invalid base URL: " + err.Error())
+		return nil, fmt.Errorf("invalid base URL: %w", err)
 	}
 	cfg.ShortBaseURL = parsedURL
 
-	return &cfg
+	return &cfg, nil
 }
 
 // normalizeURL автоматически добавляет http:// к сырым адресам (например, "localhost:8080"),

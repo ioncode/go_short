@@ -1,7 +1,6 @@
 package config
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,25 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// helper для сброса глобального состояния флагов и аргументов перед каждым тестом
-func setupArgs(t *testing.T, args []string) {
-	t.Helper()
-	oldArgs := os.Args
-	oldCommandLine := flag.CommandLine
-
-	os.Args = append([]string{"cmd"}, args...)
-	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
-
-	t.Cleanup(func() {
-		os.Args = oldArgs
-		flag.CommandLine = oldCommandLine
-	})
-}
-
 func TestParseFlags_Defaults(t *testing.T) {
-	setupArgs(t, nil)
-
-	cfg := ParseFlags()
+	cfg, err := ParseFlags([]string{""})
+	require.NoError(t, err)
 
 	assert.Equal(t, ":8080", cfg.ServerAddress)
 	assert.Equal(t, "http://localhost:8080", cfg.ShortBaseURL.String())
@@ -57,16 +40,15 @@ func TestParseFlags_PriorityChain(t *testing.T) {
 	// 1. JSON-файл задаёт базу (переопределяет дефолты)
 	// 2. Флаг -a и -f переопределяют JSON-файл
 	// 3. Переменная окружения SERVER_ADDRESS переопределяет флаг -a
-	setupArgs(t, []string{
+
+	t.Setenv("SERVER_ADDRESS", "localhost:5050")
+
+	cfg, err := ParseFlags([]string{
 		"-c", configFile,
 		"-a", "localhost:7070",
 		"-f", "/tmp/flag_storage.json",
 	})
-
-	t.Setenv("SERVER_ADDRESS", "localhost:5050")
-
-	cfg := ParseFlags()
-
+	require.NoError(t, err)
 	// Взято из ENV (высший приоритет)
 	assert.Equal(t, "localhost:5050", cfg.ServerAddress)
 	// Взято из флага CLI (выше JSON)
@@ -89,11 +71,10 @@ func TestParseFlags_ConfigEnvOverridesFlag(t *testing.T) {
 	require.NoError(t, os.WriteFile(rightConfig, []byte(`{"server_address": ":2222"}`), 0600))
 
 	// Передаём один файл через -config, а другой через переменную CONFIG
-	setupArgs(t, []string{"-config", wrongConfig})
 	t.Setenv("CONFIG", rightConfig)
 
-	cfg := ParseFlags()
-
+	cfg, err := ParseFlags([]string{"-config", wrongConfig})
+	require.NoError(t, err)
 	// Переменная окружения CONFIG должна победить флаг -config
 	assert.Equal(t, ":2222", cfg.ServerAddress)
 }
@@ -116,4 +97,34 @@ func TestNormalizeURL(t *testing.T) {
 			assert.Equal(t, tt.want, normalizeURL(tt.input))
 		})
 	}
+}
+
+func TestParseFlags_Errors(t *testing.T) {
+	t.Run("missing config file", func(t *testing.T) {
+		cfg, err := ParseFlags([]string{"-c", "/non/existent/path/config.json"})
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+	})
+
+	t.Run("invalid json in config file", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		badConfig := filepath.Join(tmpDir, "bad.json")
+		require.NoError(t, os.WriteFile(badConfig, []byte("{invalid-json}"), 0600))
+
+		cfg, err := ParseFlags([]string{"-c", badConfig})
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+	})
+
+	t.Run("unknown flag", func(t *testing.T) {
+		cfg, err := ParseFlags([]string{"--unknown-flag"})
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+	})
+
+	t.Run("invalid base url", func(t *testing.T) {
+		cfg, err := ParseFlags([]string{"-b", "http://[::1]:namedport"})
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+	})
 }

@@ -25,4 +25,14 @@ vendor/
 # dev files 
 data/
 cmd/shortener/storage.json
-cmd/shortener/audit.json
+cmd/shortener/audit.
+
+# audit file 
+audit.json
+
+# storage file 
+storage.json
+
+# config file 
+config.
+*.local.json

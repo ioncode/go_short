@@ -28,7 +28,7 @@ func (m *MockService) Short(url model.URL, user model.User) (model.ShortURL, err
 }
 func TestPost(t *testing.T) {
 
-	config.ParseFlags()
+	config.ParseFlags([]string{})
 	tests := []struct {
 		mockBehavior   func(url string) (string, error) // 8 байт (указатель)
 		name           string                           // 16 байт (указатель + число)

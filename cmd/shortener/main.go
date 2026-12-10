@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -50,11 +49,8 @@ func main() {
 		zap.String("DataBase_DSN", cfg.DataBaseDSN),
 	)
 
-	// 3. Создаем каналы для перехвата сигналов ОС (Ctrl+C, kill)
-	shutdownSignals := make(chan os.Signal, 1)
-	signal.Notify(shutdownSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGINT)
-
-	rootCtx, cancelApp := context.WithCancel(context.Background())
+	// 3. Создаем контекст перехвата сигналов ОС (Ctrl+C, kill)
+	rootCtx, cancelApp := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 	defer cancelApp()
 	// 4. Создаем errgroup на базе фонового контекста для оркестрации компонентов
 	g, gCtx := errgroup.WithContext(rootCtx)
@@ -87,18 +83,7 @@ func main() {
 		return nil
 	})
 
-	// 6. Блокируемся в main и ждем либо сигнала от ОС, либо отмены gCtx при ошибке в запущенных компонентах
-	select {
-	case sig := <-shutdownSignals:
-		logger.Log.Info("Получен сигнал остановки", zap.String("signal", sig.String()))
-	case <-gCtx.Done():
-		logger.Log.Error("Фоновый процесс остановлен из за ошибки в запущенном компоненте", zap.Error(gCtx.Err()))
-	}
-
-	cancelApp()
-
-	// 7. Ожидаем завершения graceful shutdown всех горутин (лимит времени 10 секунд на приложение)
-	// g.Wait() каскадно отменит gCtx, запустив внутренний Shutdown для http.Server и Auditor.
+	// 6. Ожидаем завершения всех горутин в группе
 	if err := g.Wait(); err != nil {
 		logger.Log.Error("Приложение остановлено с ошибкой", zap.Error(err))
 		return // Исправлено: просто выходим из main, давая отработать defer

@@ -20,6 +20,7 @@ import (
 	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/internal/repository"
 	"github.com/ioncode/go_short/internal/service"
+	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
 	"github.com/ioncode/go_short/pkg/http/audit"
 	"github.com/ioncode/go_short/pkg/http/audit/remote"
@@ -68,8 +69,26 @@ func Serve(ctx context.Context, config *config.Config) error {
 	// Создаем локальную группу ошибок для отслеживания параллельных процессов веб-слоя
 	eg, localCtx := errgroup.WithContext(ctx)
 
-	// 1. Запуск HTTP-сервера
+	// Настраиваем TLS до запуска горутин, чтобы сразу вернуть ошибку при сбое генерации
+	if config.EnableHTTPS {
+		tlsCfg, err := tlsutil.NewSelfSignedConfig(config.ServerAddress, config.ShortBaseURL.Hostname())
+		if err != nil {
+			return fmt.Errorf("ошибка генерации TLS конфигурации: %w", err)
+		}
+		srv.TLSConfig = tlsCfg
+	}
+
+	// 1. Запуск HTTP/HTTPS-сервера
 	eg.Go(func() error {
+		if config.EnableHTTPS {
+			logger.Log.Info("Запуск HTTPS сервера", zap.String("address", config.ServerAddress))
+			if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("ошибка запуска HTTPS сервера: %w", err)
+			}
+			return nil
+		}
+
+		logger.Log.Info("Запуск HTTP сервера", zap.String("address", config.ServerAddress))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("ошибка запуска HTTP сервера: %w", err)
 		}

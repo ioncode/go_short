@@ -16,8 +16,8 @@ import (
 
 // mockStatsService реализует StatsService для модульного тестирования хэндлера.
 type mockStatsService struct {
-	stats model.StatsResponse
 	err   error
+	stats model.StatsResponse
 }
 
 func (m *mockStatsService) GetStats(ctx context.Context) (model.StatsResponse, error) {
@@ -32,13 +32,13 @@ func TestTrustedSubnetMiddleware_And_GetStats(t *testing.T) {
 	}
 
 	tests := []struct {
+		serviceErr     error
+		expectedBody   *model.StatsResponse
 		name           string
 		trustedSubnet  string
 		xRealIP        string
 		serviceStats   model.StatsResponse
-		serviceErr     error
 		expectedStatus int
-		expectedBody   *model.StatsResponse
 	}{
 		{
 			name:           "Успешный запрос из доверенной подсети IPv4",

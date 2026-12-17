@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/ioncode/go_short/internal/config"
+	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/router"
 	"github.com/stretchr/testify/assert"
 )
@@ -205,4 +207,77 @@ func Test_main(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_InternalStats(t *testing.T) {
+	shortBaseURL, _ := url.Parse("http://localhost:8080/")
+	storageFile := "test_stats_storage.json"
+
+	r, repo, _ := router.SetupRouter(context.Background(), &config.Config{
+		ServerAddress: ":8080",
+		ShortBaseURL:  shortBaseURL,
+		StoragePath:   storageFile,
+		TrustedSubnet: "192.168.1.0/24",
+	})
+
+	srv := httptest.NewServer(r)
+	t.Cleanup(func() {
+		srv.Close()
+		_ = repo.Close()
+		_ = os.Remove(storageFile)
+	})
+
+	// 1. Пользователь №1 создаёт 2 уникальные ссылки (клиент сохраняет куку user_id)
+	user1Client := resty.New().SetBaseURL(srv.URL)
+
+	resp1, err := user1Client.R().
+		SetHeader("Content-Type", "text/plain").
+		SetBody("https://example.com").
+		Post("/")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusCreated, resp1.StatusCode())
+
+	resp2, err := user1Client.R().
+		SetHeader("Content-Type", "text/plain").
+		SetBody("https://example.com1").
+		Post("/")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusCreated, resp2.StatusCode())
+
+	// 2. Пользователь №2 (новый клиент без кук) создаёт 1 ссылку
+	user2Client := resty.New().SetBaseURL(srv.URL)
+
+	resp3, err := user2Client.R().
+		SetHeader("Content-Type", "text/plain").
+		SetBody("https://example.com2").
+		Post("/")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusCreated, resp3.StatusCode())
+
+	// 3. Проверяем доступ к /api/internal/stats без X-Real-IP -> 403 Forbidden
+	adminClient := resty.New().SetBaseURL(srv.URL)
+
+	forbidNoHeader, err := adminClient.R().Get("/api/internal/stats")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusForbidden, forbidNoHeader.StatusCode())
+
+	// 4. Проверяем доступ с IP вне доверенной подсети -> 403 Forbidden
+	forbidWrongIP, err := adminClient.R().
+		SetHeader("X-Real-IP", "10.0.0.15").
+		Get("/api/internal/stats")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusForbidden, forbidWrongIP.StatusCode())
+
+	// 5. Проверяем доступ с IP из доверенной подсети -> 200 OK и корректные счётчики
+	okResp, err := adminClient.R().
+		SetHeader("X-Real-IP", "192.168.1.42").
+		Get("/api/internal/stats")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusOK, okResp.StatusCode())
+
+	var stats model.StatsResponse
+	err = json.Unmarshal(okResp.Body(), &stats)
+	assert.NoError(t, err)
+	assert.Equal(t, 3, stats.URLs)
+	assert.Equal(t, 2, stats.Users)
 }

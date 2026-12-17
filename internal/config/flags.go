@@ -20,6 +20,7 @@ type Config struct {
 	DataBaseDSN   string   `json:"database_dsn"`
 	AuditFile     string   `json:"audit_file"`
 	AuditURL      string   `json:"audit_url"`
+	TrustedSubnet string   `json:"trusted_subnet"`
 	EnableHTTPS   bool     `json:"enable_https"`
 }
 
@@ -45,6 +46,7 @@ func ParseFlags(args []string) (*Config, error) {
 	fs.StringVar(&cfg.DataBaseDSN, "d", cfg.DataBaseDSN, "строка подключения к БД")
 	fs.StringVar(&cfg.AuditFile, "audit-file", cfg.AuditFile, "файл логов аудита")
 	fs.StringVar(&cfg.AuditURL, "audit-url", cfg.AuditURL, "URL сервера аудита")
+	fs.StringVar(&cfg.TrustedSubnet, "t", cfg.TrustedSubnet, "доверенная подсеть (CIDR)")
 	fs.BoolVar(&cfg.EnableHTTPS, "s", cfg.EnableHTTPS, "включить HTTPS")
 	fs.StringVar(&configPath, "c", "", "путь к JSON-конфигу")
 	fs.StringVar(&configPath, "config", "", "путь к JSON-конфигу")
@@ -78,6 +80,8 @@ func ParseFlags(args []string) (*Config, error) {
 				fileCfg.AuditFile = cfg.AuditFile
 			case "audit-url":
 				fileCfg.AuditURL = cfg.AuditURL
+			case "t":
+				fileCfg.TrustedSubnet = cfg.TrustedSubnet
 			case "s":
 				fileCfg.EnableHTTPS = cfg.EnableHTTPS
 			}
@@ -92,6 +96,7 @@ func ParseFlags(args []string) (*Config, error) {
 	cfg.DataBaseDSN = cmp.Or(os.Getenv("DATABASE_DSN"), cfg.DataBaseDSN)
 	cfg.AuditFile = cmp.Or(os.Getenv("AUDIT_FILE"), cfg.AuditFile)
 	cfg.AuditURL = cmp.Or(os.Getenv("AUDIT_URL"), cfg.AuditURL)
+	cfg.TrustedSubnet = cmp.Or(os.Getenv("TRUSTED_SUBNET"), cfg.TrustedSubnet)
 	if v, err := strconv.ParseBool(os.Getenv("ENABLE_HTTPS")); err == nil {
 		cfg.EnableHTTPS = v
 	}

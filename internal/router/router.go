@@ -212,33 +212,44 @@ func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, serv
 		httpcodec.WithMaxJSONBufferCap(256*1024), // Защита от OOM: жесткий лимит буфера ответа 256 КБ
 	)
 
-	// 2. Собираем базовую цепочку Middleware.
+	// 2. Собираем базовую цепочку Middleware через .Use() на корневом роутере.
 	// codec.Middleware() автоматически синхронизирует MaxBytesReader сокета под лимит 8 КБ
-	router := chi.NewRouter().With(
+	router := chi.NewRouter()
+	router.Use(
 		payload.Middleware,
 		pkg.GzipMiddleware,
 		corsMiddleware,
 		codec.Middleware(), // Автоматическая DoS-защита периметра на уровне сокета
-		authMiddleware.EnsureUserHasID,
 	)
-	// 3. Регистрируем эндпоинты и пробрасываем кодек как зависимость во все POST-фабрики
-	router.With(auditor.Middleware).Get("/{alias}", handler.Get(service))
-	router.Get("/ping", handler.Ping(repo))
 
-	// Текстовый эндпоинт (Вход: text/plain, Выход: text/plain)
-	router.With(chiMiddleware.AllowContentType("text/plain"), auditor.Middleware).Post("/", handler.Post(service, config.ShortBaseURL, codec))
+	// Внутренняя статистика (только проверка подсети, без генерации кук)
+	router.With(handler.TrustedSubnetMiddleware(config.TrustedSubnet)).
+		Get("/api/internal/stats", handler.GetStats(service, codec))
 
-	// Одиночный REST API эндпоинт (Вход: JSON, Выход: JSON)
-	router.With(chiMiddleware.AllowContentType("application/json"), auditor.Middleware).Post("/api/shorten", handler.APIPost(service, config.ShortBaseURL, codec))
+	// Группа пользовательских эндпоинтов с авторизацией по куке
+	router.Group(func(r chi.Router) {
+		r.Use(authMiddleware.EnsureUserHasID)
 
-	// Пакетный REST API эндпоинт батчей (Вход: JSON-массив, Выход: JSON-массив)
-	router.With(chiMiddleware.AllowContentType("application/json")).Post("/api/shorten/batch", handler.APIPostBatch(service, config.ShortBaseURL, codec))
+		// 3. Регистрируем эндпоинты и пробрасываем кодек как зависимость во все POST-фабрики
+		r.With(auditor.Middleware).Get("/{alias}", handler.Get(service))
+		r.Get("/ping", handler.Ping(repo))
 
-	// Список сайтов пользователя (Выход: JSON-массив)
-	router.Get("/api/user/urls", handler.GetUserSites(service, config.ShortBaseURL, codec))
+		// Текстовый эндпоинт (Вход: text/plain, Выход: text/plain)
+		r.With(chiMiddleware.AllowContentType("text/plain"), auditor.Middleware).Post("/", handler.Post(service, config.ShortBaseURL, codec))
 
-	// запрос на пакетное удаление ссылок пользователя (Вход: JSON-массив, Выход: JSON-ошибка авторизации или заголовк 202)
-	router.Delete("/api/user/urls", handler.AsyncDeleteUserSites(service, codec))
+		// Одиночный REST API эндпоинт (Вход: JSON, Выход: JSON)
+		r.With(chiMiddleware.AllowContentType("application/json"), auditor.Middleware).Post("/api/shorten", handler.APIPost(service, config.ShortBaseURL, codec))
+
+		// Пакетный REST API эндпоинт батчей (Вход: JSON-массив, Выход: JSON-массив)
+		r.With(chiMiddleware.AllowContentType("application/json")).Post("/api/shorten/batch", handler.APIPostBatch(service, config.ShortBaseURL, codec))
+
+		// Список сайтов пользователя (Выход: JSON-массив)
+		r.Get("/api/user/urls", handler.GetUserSites(service, config.ShortBaseURL, codec))
+
+		// Запрос на пакетное удаление ссылок пользователя (Вход: JSON-массив, Выход: JSON-ошибка авторизации или заголовок 202)
+		r.Delete("/api/user/urls", handler.AsyncDeleteUserSites(service, codec))
+	})
 
 	return router, repo, auditor
+
 }

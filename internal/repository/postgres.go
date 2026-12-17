@@ -363,3 +363,19 @@ func (r *PostgresSitesRepository) isShortURLCollision(err error) bool {
 	}
 	return false
 }
+
+// GetStats возвращает количество сокращённых URL и уникальных пользователей из PostgreSQL.
+func (r *PostgresSitesRepository) GetStats(ctx context.Context) (model.StatsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	query := `SELECT COUNT(*), COUNT(DISTINCT user_id) FROM sites;`
+
+	var stats model.StatsResponse
+	err := r.db.QueryRowContext(ctx, query).Scan(&stats.URLs, &stats.Users)
+	if err != nil {
+		return model.StatsResponse{}, fmt.Errorf("postgres: get stats error: %w", err)
+	}
+
+	return stats, nil
+}

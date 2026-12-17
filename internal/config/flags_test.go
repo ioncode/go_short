@@ -148,4 +148,12 @@ func TestParseFlags_TrustedSubnetPriority(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "192.168.100.0/24", got.TrustedSubnet)
 	})
+
+	t.Run("empty env resets subnet from json and flag", func(t *testing.T) {
+		t.Setenv("TRUSTED_SUBNET", "")
+		got, err := ParseFlags([]string{"-c", cfgPath, "-t", "172.16.0.0/12"})
+		require.NoError(t, err)
+		assert.Empty(t, got.TrustedSubnet)
+	})
+
 }

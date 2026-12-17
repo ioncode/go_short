@@ -96,7 +96,10 @@ func ParseFlags(args []string) (*Config, error) {
 	cfg.DataBaseDSN = cmp.Or(os.Getenv("DATABASE_DSN"), cfg.DataBaseDSN)
 	cfg.AuditFile = cmp.Or(os.Getenv("AUDIT_FILE"), cfg.AuditFile)
 	cfg.AuditURL = cmp.Or(os.Getenv("AUDIT_URL"), cfg.AuditURL)
-	cfg.TrustedSubnet = cmp.Or(os.Getenv("TRUSTED_SUBNET"), cfg.TrustedSubnet)
+	if v, ok := os.LookupEnv("TRUSTED_SUBNET"); ok {
+		cfg.TrustedSubnet = v
+	}
+
 	if v, err := strconv.ParseBool(os.Getenv("ENABLE_HTTPS")); err == nil {
 		cfg.EnableHTTPS = v
 	}

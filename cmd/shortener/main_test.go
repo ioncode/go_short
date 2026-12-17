@@ -281,3 +281,36 @@ func Test_InternalStats(t *testing.T) {
 	assert.Equal(t, 3, stats.URLs)
 	assert.Equal(t, 2, stats.Users)
 }
+
+func Test_InternalStats_EmptySubnet(t *testing.T) {
+	shortBaseURL, _ := url.Parse("http://localhost:8080/")
+	storageFile := "test_empty_subnet_storage.json"
+
+	r, repo, _ := router.SetupRouter(context.Background(), &config.Config{
+		ServerAddress: ":8080",
+		ShortBaseURL:  shortBaseURL,
+		StoragePath:   storageFile,
+		TrustedSubnet: "",
+	})
+
+	srv := httptest.NewServer(r)
+	t.Cleanup(func() {
+		srv.Close()
+		_ = repo.Close()
+		_ = os.Remove(storageFile)
+	})
+
+	client := resty.New().SetBaseURL(srv.URL)
+
+	// 1. Запрос без заголовка X-Real-IP -> 403 Forbidden
+	respNoHeader, err := client.R().Get("/api/internal/stats")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusForbidden, respNoHeader.StatusCode())
+
+	// 2. Запрос с валидным локальным IP в X-Real-IP -> 403 Forbidden
+	respWithHeader, err := client.R().
+		SetHeader("X-Real-IP", "127.0.0.1").
+		Get("/api/internal/stats")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusForbidden, respWithHeader.StatusCode())
+}

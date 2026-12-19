@@ -124,3 +124,12 @@ func GetCustomValue(ctx context.Context, key string) (any, bool) {
 	}
 	return nil, false
 }
+
+// SetAuthorIDToContext записывает UUID авторизованного пользователя в контейнер контекста.
+func SetAuthorIDToContext(ctx context.Context, id uuid.UUID) {
+	if p, ok := ctx.Value(PayloadContextKey).(*Payload); ok {
+		p.mu.Lock()
+		p.authorID = id
+		p.mu.Unlock()
+	}
+}

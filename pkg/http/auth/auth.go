@@ -96,3 +96,20 @@ func (am *AuthMiddleware) issueNewUserSession(w http.ResponseWriter) (uuid.UUID,
 	http.SetCookie(w, newCookie)
 	return userID, nil
 }
+
+// EncodeToken кодирует UUID пользователя в подписанную строку для передачи в metadata.
+func (am *AuthMiddleware) EncodeToken(userID uuid.UUID) (string, error) {
+	return am.sc.Encode(cookieName, userID)
+}
+
+// DecodeToken декодирует UUID пользователя из строкового токена.
+func (am *AuthMiddleware) DecodeToken(token string) (uuid.UUID, error) {
+	if token == "" {
+		return uuid.Nil, ErrEmptyCookieMsg
+	}
+	var userID uuid.UUID
+	if err := am.sc.Decode(cookieName, token, &userID); err != nil {
+		return uuid.Nil, err
+	}
+	return userID, nil
+}

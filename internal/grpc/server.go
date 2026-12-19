@@ -1,0 +1,99 @@
+package grpcserver
+
+import (
+	"context"
+	"errors"
+	"net/url"
+
+	"github.com/ioncode/go_short/internal/model"
+	"github.com/ioncode/go_short/internal/repository"
+	"github.com/ioncode/go_short/internal/service"
+	"github.com/ioncode/go_short/pkg/http/auth"
+	"github.com/ioncode/go_short/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
+)
+
+// ShortenerServer реализует gRPC-контракт proto.ShortenerServiceServer.
+type ShortenerServer struct {
+	proto.UnimplementedShortenerServiceServer
+	svc     *service.Shortner
+	baseURL *url.URL
+}
+
+// NewShortenerServer создаёт экземпляр gRPC-сервера поверх сервисного слоя.
+func NewShortenerServer(svc *service.Shortner, baseURL *url.URL) *ShortenerServer {
+	return &ShortenerServer{
+		svc:     svc,
+		baseURL: baseURL,
+	}
+}
+
+func (s *ShortenerServer) ShortenURL(ctx context.Context, req *proto.URLShortenRequest) (*proto.URLShortenResponse, error) {
+	if req.GetUrl() == "" {
+		return nil, status.Error(codes.InvalidArgument, "url is required")
+	}
+
+	uid, err := auth.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "unauthorized")
+	}
+
+	alias, err := s.svc.Short(model.URL(req.GetUrl()), model.User{ID: uid})
+	// в http мы можем вернуть и статус конфликта и старую укороченную ссылку, в grpc ИЛИ ошибка ИЛИ корректный ответ (без статуса ошибки)
+	if err != nil && !errors.Is(err, repository.ErrSiteExists) {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+
+	u := *s.baseURL
+	u.Path = string(alias)
+
+	return proto.URLShortenResponse_builder{
+		Result: new(u.String()),
+	}.Build(), nil
+}
+
+func (s *ShortenerServer) ExpandURL(ctx context.Context, req *proto.URLExpandRequest) (*proto.URLExpandResponse, error) {
+	if req.GetId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+
+	site, err := s.svc.Get(model.ShortURL(req.GetId()))
+	if err != nil {
+		return nil, status.Error(codes.NotFound, err.Error())
+	}
+	if site.DeletedFlag {
+		return nil, status.Error(codes.FailedPrecondition, "url deleted")
+	}
+
+	return proto.URLExpandResponse_builder{
+		Result: new(string(site.URL)),
+	}.Build(), nil
+}
+
+func (s *ShortenerServer) ListUserURLs(ctx context.Context, _ *emptypb.Empty) (*proto.UserURLsResponse, error) {
+	uid, err := auth.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "unauthorized")
+	}
+
+	items, err := s.svc.GetByUser(uid)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+
+	list := make([]*proto.URLData, 0, len(items))
+	u := *s.baseURL
+	for _, it := range items {
+		u.Path = string(it.Alias)
+		list = append(list, proto.URLData_builder{
+			ShortUrl:    new(u.String()),
+			OriginalUrl: new(string(it.URL)),
+		}.Build())
+	}
+
+	return proto.UserURLsResponse_builder{
+		Url: list,
+	}.Build(), nil
+}

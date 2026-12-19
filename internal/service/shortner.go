@@ -47,6 +47,7 @@ type SiteRepository interface {
 	BatchStoreSites(ctx context.Context, sites []model.Site, genAlias func() model.ShortURL) error
 	GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error)
 	Delete(ctx context.Context, aliases []model.ShortURL, user model.User) error
+	GetStats(ctx context.Context) (model.StatsResponse, error)
 }
 
 type DeleteTask struct {
@@ -217,4 +218,9 @@ func (s *Shortner) processDeleteTask(workerID int, task DeleteTask) {
 	}
 
 	log.Printf("[Worker %d] Soft-deleted %d items for author %s", workerID, len(task.Aliases), task.Author.ID)
+}
+
+// GetStats возвращает количество сокращённых URL и уникальных пользователей.
+func (s *Shortner) GetStats(ctx context.Context) (model.StatsResponse, error) {
+	return s.repository.GetStats(ctx)
 }

@@ -359,3 +359,21 @@ func (r *MapRepository) flushToFile() error {
 	}
 	return writer.Flush()
 }
+
+// GetStats возвращает количество сокращённых URL и уникальных пользователей в RAM-хранилище.
+//
+// Метод использует разделяемую блокировку RLock и выполняется за константное время O(1),
+// обращаясь напрямую к длинам внутренних хэш-индексов без аллокаций памяти.
+func (r *MapRepository) GetStats(ctx context.Context) (model.StatsResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return model.StatsResponse{}, err
+	}
+
+	r.mutex.RLock()
+	defer r.mutex.RUnlock()
+
+	return model.StatsResponse{
+		URLs:  len(r.sites),
+		Users: len(r.userUrls),
+	}, nil
+}

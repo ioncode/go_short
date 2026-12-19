@@ -67,10 +67,13 @@ func Serve(ctx context.Context, config *config.Config) error {
 	// Создаем локальную группу ошибок для отслеживания параллельных процессов веб-слоя
 	eg, localCtx := errgroup.WithContext(ctx)
 
-	var tlsCfg *tls.Config
+	var (
+		tlsCfg *tls.Config
+		err    error
+	)
 	// Настраиваем TLS до запуска горутин, чтобы сразу вернуть ошибку при сбое генерации
 	if config.EnableHTTPS {
-		tlsCfg, err := tlsutil.NewSelfSignedConfig(config.ServerAddress, config.ShortBaseURL.Hostname())
+		tlsCfg, err = tlsutil.NewSelfSignedConfig(config.ServerAddress, config.ShortBaseURL.Hostname())
 		if err != nil {
 			return fmt.Errorf("ошибка генерации TLS конфигурации: %w", err)
 		}
@@ -101,6 +104,7 @@ func Serve(ctx context.Context, config *config.Config) error {
 		if err != nil {
 			return fmt.Errorf("grpc listen: %w", err)
 		}
+		logger.Log.Info("Запуск gGRPC сервера", zap.String("address", config.GRPCServerAddress))
 		return grpcSrv.Serve(lis)
 	})
 

@@ -13,23 +13,25 @@ import (
 
 // Config содержит глобальные настройки конфигурации приложения.
 type Config struct {
-	ShortBaseURL  *url.URL `json:"-"`
-	ServerAddress string   `json:"server_address"`
-	BaseURL       string   `json:"base_url"`
-	StoragePath   string   `json:"file_storage_path"`
-	DataBaseDSN   string   `json:"database_dsn"`
-	AuditFile     string   `json:"audit_file"`
-	AuditURL      string   `json:"audit_url"`
-	TrustedSubnet string   `json:"trusted_subnet"`
-	EnableHTTPS   bool     `json:"enable_https"`
+	ShortBaseURL      *url.URL `json:"-"`
+	ServerAddress     string   `json:"server_address"`
+	BaseURL           string   `json:"base_url"`
+	StoragePath       string   `json:"file_storage_path"`
+	DataBaseDSN       string   `json:"database_dsn"`
+	AuditFile         string   `json:"audit_file"`
+	AuditURL          string   `json:"audit_url"`
+	TrustedSubnet     string   `json:"trusted_subnet"`
+	GRPCServerAddress string   `json:"grpc_server_address"`
+	EnableHTTPS       bool     `json:"enable_https"`
 }
 
 func defaultConfig() Config {
 	return Config{
-		ServerAddress: ":8080",
-		BaseURL:       "http://localhost:8080",
-		StoragePath:   "storage.json",
-		AuditFile:     "audit.json",
+		ServerAddress:     ":8080",
+		BaseURL:           "http://localhost:8080",
+		StoragePath:       "storage.json",
+		AuditFile:         "audit.json",
+		GRPCServerAddress: ":3200",
 	}
 }
 
@@ -50,6 +52,8 @@ func ParseFlags(args []string) (*Config, error) {
 	fs.BoolVar(&cfg.EnableHTTPS, "s", cfg.EnableHTTPS, "включить HTTPS")
 	fs.StringVar(&configPath, "c", "", "путь к JSON-конфигу")
 	fs.StringVar(&configPath, "config", "", "путь к JSON-конфигу")
+	fs.StringVar(&cfg.GRPCServerAddress, "g", cfg.GRPCServerAddress, "адрес запуска GRPC-сервера")
+
 	if err := fs.Parse(args); err != nil {
 		return nil, fmt.Errorf("parse flags: %w", err)
 	}
@@ -84,6 +88,8 @@ func ParseFlags(args []string) (*Config, error) {
 				fileCfg.TrustedSubnet = cfg.TrustedSubnet
 			case "s":
 				fileCfg.EnableHTTPS = cfg.EnableHTTPS
+			case "g":
+				fileCfg.GRPCServerAddress = cfg.GRPCServerAddress
 			}
 		})
 		cfg = fileCfg
@@ -91,6 +97,7 @@ func ParseFlags(args []string) (*Config, error) {
 
 	// 2. Переменные окружения (высший приоритет)
 	cfg.ServerAddress = cmp.Or(os.Getenv("SERVER_ADDRESS"), cfg.ServerAddress)
+	cfg.GRPCServerAddress = cmp.Or(os.Getenv("GRPC_SERVER_ADDRESS"), cfg.GRPCServerAddress)
 	cfg.BaseURL = cmp.Or(os.Getenv("BASE_URL"), cfg.BaseURL)
 	cfg.StoragePath = cmp.Or(os.Getenv("FILE_STORAGE_PATH"), cfg.StoragePath)
 	cfg.DataBaseDSN = cmp.Or(os.Getenv("DATABASE_DSN"), cfg.DataBaseDSN)

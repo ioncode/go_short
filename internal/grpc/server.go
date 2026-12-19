@@ -41,6 +41,7 @@ func (s *ShortenerServer) ShortenURL(ctx context.Context, req *proto.URLShortenR
 	}
 
 	alias, err := s.svc.Short(model.URL(req.GetUrl()), model.User{ID: uid})
+	// в http мы можем вернуть и статус конфликта и старую укороченную ссылку, в grpc ИЛИ ошибка ИЛИ корректный ответ (без статуса ошибки)
 	if err != nil && !errors.Is(err, repository.ErrSiteExists) {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

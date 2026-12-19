@@ -2,10 +2,12 @@ package router
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/gorilla/securecookie"
 	"github.com/ioncode/go_short/internal/config"
 	"github.com/ioncode/go_short/internal/config/db"
+	grpcserver "github.com/ioncode/go_short/internal/grpc"
 	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/internal/repository"
 	"github.com/ioncode/go_short/internal/service"
@@ -44,7 +47,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 // Применяет оптимизацию middleware логирования на этапе инициализации в зависимости
 // от установленного в конфигурации уровня логирования.
 func Serve(ctx context.Context, config *config.Config) error {
-	router, repo, auditor := SetupRouter(ctx, config)
+	router, repo, auditor, svc, authMiddleware := initCore(ctx, config)
 	defer func() {
 		_ = repo.Close()
 	}()
@@ -64,6 +67,7 @@ func Serve(ctx context.Context, config *config.Config) error {
 	// Создаем локальную группу ошибок для отслеживания параллельных процессов веб-слоя
 	eg, localCtx := errgroup.WithContext(ctx)
 
+	var tlsCfg *tls.Config
 	// Настраиваем TLS до запуска горутин, чтобы сразу вернуть ошибку при сбое генерации
 	if config.EnableHTTPS {
 		tlsCfg, err := tlsutil.NewSelfSignedConfig(config.ServerAddress, config.ShortBaseURL.Hostname())
@@ -72,6 +76,7 @@ func Serve(ctx context.Context, config *config.Config) error {
 		}
 		srv.TLSConfig = tlsCfg
 	}
+	grpcSrv := grpcserver.NewServer(svc, config.ShortBaseURL, authMiddleware, tlsCfg)
 
 	// 1. Запуск HTTP/HTTPS-сервера
 	eg.Go(func() error {
@@ -90,25 +95,37 @@ func Serve(ctx context.Context, config *config.Config) error {
 		return nil
 	})
 
-	// 2. Ожидание сигнала отмены контекста и последующий Graceful Shutdown
+	// 2. Запуск gRPC
+	eg.Go(func() error {
+		lis, err := net.Listen("tcp", config.GRPCServerAddress)
+		if err != nil {
+			return fmt.Errorf("grpc listen: %w", err)
+		}
+		return grpcSrv.Serve(lis)
+	})
+
+	// 3. Синхронный Graceful Shutdown по <-localCtx.Done()
 	eg.Go(func() error {
 		<-localCtx.Done()
 
-		var shutdownErr error
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-		// Останавливаем HTTP-сервер
-		httpCtx, cancelHTTP := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancelHTTP()
-		if err := srv.Shutdown(httpCtx); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("ошибка остановки HTTP сервера: %w", err))
+		var errs error
+		errs = errors.Join(errs, srv.Shutdown(shutdownCtx))
+
+		grpcDone := make(chan struct{})
+		go func() {
+			grpcSrv.GracefulStop()
+			close(grpcDone)
+		}()
+		select {
+		case <-grpcDone:
+		case <-shutdownCtx.Done():
+			grpcSrv.Stop()
 		}
 
-		// Останавливаем аудитор
-		if err := auditor.Shutdown(5 * time.Second); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("ошибка остановки аудитора: %w", err))
-		}
-
-		return shutdownErr
+		return errors.Join(errs, auditor.Shutdown(5*time.Second))
 	})
 
 	// Ждем завершения процессов веб-компонента.
@@ -132,6 +149,11 @@ func Serve(ctx context.Context, config *config.Config) error {
 // Возвращает готовый к работе http.Handler, интерфейс хранилища и инстанс аудитора
 // для последующего контроля их жизненного цикла.
 func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor) {
+	h, repo, auditor, _, _ := initCore(ctx, config)
+	return h, repo, auditor
+}
+
+func initCore(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, *service.Shortner, *auth.AuthMiddleware) {
 	var repo service.SiteRepository
 	if config.DataBaseDSN == "" {
 		repo = repository.NewMapRepository(config.StoragePath)
@@ -198,7 +220,5 @@ func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, serv
 	}
 
 	router := buildHTTPRouter(config, repo, service, authMiddleware, auditor)
-
-	return router, repo, auditor
-
+	return router, repo, auditor, service, authMiddleware
 }

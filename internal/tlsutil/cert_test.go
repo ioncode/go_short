@@ -21,7 +21,7 @@ func TestNewSelfSignedConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, tlsCfg)
 
-	assert.Equal(t, uint16(tls.VersionTLS12), tlsCfg.MinVersion)
+	assert.Equal(t, uint16(tls.VersionTLS13), tlsCfg.MinVersion)
 	require.Len(t, tlsCfg.Certificates, 1)
 
 	// Парсим сгенерированный сертификат, чтобы проверить его поля

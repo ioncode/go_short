@@ -5,7 +5,7 @@ import (
 	"net/url"
 
 	"github.com/ioncode/go_short/internal/service"
-	"github.com/ioncode/go_short/pkg/http/auth"
+	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -16,11 +16,11 @@ import (
 func NewServer(
 	svc *service.Shortner,
 	baseURL *url.URL,
-	authMW *auth.AuthMiddleware,
+	tm *auth.TokenManager,
 	tlsCfg *tls.Config,
 ) *grpc.Server {
 	opts := []grpc.ServerOption{
-		grpc.UnaryInterceptor(UnaryAuthInterceptor(authMW)),
+		grpc.UnaryInterceptor(UnaryAuthInterceptor(tm)),
 	}
 	if tlsCfg != nil {
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsCfg)))

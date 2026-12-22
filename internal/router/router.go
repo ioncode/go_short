@@ -22,6 +22,7 @@ import (
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
+	tokenauth "github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/pkg/http/audit"
 	"github.com/ioncode/go_short/pkg/http/audit/remote"
 	"github.com/ioncode/go_short/pkg/http/auth"
@@ -104,7 +105,7 @@ func Serve(ctx context.Context, config *config.Config) error {
 		if err != nil {
 			return fmt.Errorf("grpc listen: %w", err)
 		}
-		logger.Log.Info("Запуск gGRPC сервера", zap.String("address", config.GRPCServerAddress))
+		logger.Log.Info("Запуск gRPC сервера", zap.String("address", config.GRPCServerAddress))
 		return grpcSrv.Serve(lis)
 	})
 
@@ -157,7 +158,7 @@ func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, serv
 	return h, repo, auditor
 }
 
-func initCore(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, *service.Shortner, *auth.AuthMiddleware) {
+func initCore(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, *service.Shortner, *tokenauth.TokenManager) {
 	var repo service.SiteRepository
 	if config.DataBaseDSN == "" {
 		repo = repository.NewMapRepository(config.StoragePath)
@@ -194,7 +195,8 @@ func initCore(ctx context.Context, config *config.Config) (http.Handler, service
 	// Теперь securecookie работает с бинарным UUID напрямую!
 	sc.SetSerializer(pkg.UUIDCodec{})
 
-	authMiddleware := auth.NewAuthMiddleware(sc)
+	tokenManager := tokenauth.NewTokenManager(sc)
+	authMiddleware := auth.NewAuthMiddleware(tokenManager)
 
 	service := service.NewShortner(repo)
 
@@ -224,5 +226,5 @@ func initCore(ctx context.Context, config *config.Config) (http.Handler, service
 	}
 
 	router := buildHTTPRouter(config, repo, service, authMiddleware, auditor)
-	return router, repo, auditor, service, authMiddleware
+	return router, repo, auditor, service, tokenManager
 }

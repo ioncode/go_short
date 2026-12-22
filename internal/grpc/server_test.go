@@ -13,7 +13,7 @@ import (
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
-	"github.com/ioncode/go_short/pkg/http/auth"
+	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +37,7 @@ func startTestGRPCServer(t *testing.T, enableTLS bool) (string, *tls.Config) {
 	hashKey := securecookie.GenerateRandomKey(64)
 	sc := securecookie.New(hashKey, nil)
 	sc.SetSerializer(pkg.UUIDCodec{})
-	authMW := auth.NewAuthMiddleware(sc)
+	tm := auth.NewTokenManager(sc)
 
 	baseURL, err := url.Parse("http://localhost:8080/")
 	require.NoError(t, err)
@@ -48,7 +48,7 @@ func startTestGRPCServer(t *testing.T, enableTLS bool) (string, *tls.Config) {
 		require.NoError(t, err)
 	}
 
-	srv := NewServer(svc, baseURL, authMW, tlsCfg)
+	srv := NewServer(svc, baseURL, tm, tlsCfg)
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)

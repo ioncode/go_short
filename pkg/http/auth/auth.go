@@ -1,3 +1,5 @@
+// Пакет auth реализует HTTP-middleware для управления пользовательскими сессиями
+// через подписанные HTTP-куки поверх транспортно-независимого менеджера токенов.
 package auth
 
 import (
@@ -7,33 +9,45 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/gorilla/securecookie"
+	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/pkg/http/request/payload"
 )
 
 var (
-	ErrUserNotFound   = errors.New("user ID not found in payload container")
+	// ErrUserNotFound возвращается, если идентификатор пользователя отсутствует
+	// в контейнере контекста запроса.
+	ErrUserNotFound = auth.ErrUserNotFound
+
+	// ErrEmptyCookieMsg возвращается, когда сессионная кука присутствует в запросе,
+	// но её значение пустое.
 	ErrEmptyCookieMsg = errors.New("cookie is present but value is empty")
 )
 
 const cookieName = "user_id"
 
+// UserIDFromContext извлекает идентификатор авторизованного пользователя
+// из контекста HTTP-запроса.
 func UserIDFromContext(ctx context.Context) (uuid.UUID, error) {
-	id := payload.GetAuthorID(ctx)
-	if id == uuid.Nil {
-		return uuid.Nil, ErrUserNotFound
-	}
-	return id, nil
+	return auth.UserIDFromContext(ctx)
 }
 
+// AuthMiddleware обеспечивает проверку и автоматическую выдачу сессионных кук
+// для идентификации пользователей в HTTP-запросах.
 type AuthMiddleware struct {
-	sc *securecookie.SecureCookie
+	tm *auth.TokenManager
 }
 
-func NewAuthMiddleware(sc *securecookie.SecureCookie) *AuthMiddleware {
-	return &AuthMiddleware{sc: sc}
+// NewAuthMiddleware создаёт новый экземпляр HTTP-middleware аутентификации
+// с использованием переданного менеджера токенов.
+func NewAuthMiddleware(tm *auth.TokenManager) *AuthMiddleware {
+	return &AuthMiddleware{tm: tm}
 }
 
+// EnsureUserHasID проверяет наличие валидной сессионной куки в входящем запросе.
+//
+// Если кука присутствует, но пуста, возвращает клиенту статус 401 Unauthorized.
+// Если кука отсутствует или не прошла проверку подписи, генерирует новый UUID пользователя,
+// устанавливает подписанную куку в ответ и сохраняет идентификатор в контекст запроса.
 func (am *AuthMiddleware) EnsureUserHasID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		userID, err := am.extractUserID(r)
@@ -67,18 +81,13 @@ func (am *AuthMiddleware) extractUserID(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, ErrEmptyCookieMsg
 	}
 
-	var userID uuid.UUID
-	if err := am.sc.Decode(cookieName, cookie.Value, &userID); err != nil {
-		return uuid.Nil, err
-	}
-
-	return userID, nil
+	return am.tm.DecodeToken(cookie.Value)
 }
 
 func (am *AuthMiddleware) issueNewUserSession(w http.ResponseWriter) (uuid.UUID, error) {
 	userID := uuid.New()
 
-	encoded, err := am.sc.Encode(cookieName, userID)
+	encoded, err := am.tm.EncodeToken(userID)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -94,22 +103,5 @@ func (am *AuthMiddleware) issueNewUserSession(w http.ResponseWriter) (uuid.UUID,
 	}
 
 	http.SetCookie(w, newCookie)
-	return userID, nil
-}
-
-// EncodeToken кодирует UUID пользователя в подписанную строку для передачи в metadata.
-func (am *AuthMiddleware) EncodeToken(userID uuid.UUID) (string, error) {
-	return am.sc.Encode(cookieName, userID)
-}
-
-// DecodeToken декодирует UUID пользователя из строкового токена.
-func (am *AuthMiddleware) DecodeToken(token string) (uuid.UUID, error) {
-	if token == "" {
-		return uuid.Nil, ErrEmptyCookieMsg
-	}
-	var userID uuid.UUID
-	if err := am.sc.Decode(cookieName, token, &userID); err != nil {
-		return uuid.Nil, err
-	}
 	return userID, nil
 }

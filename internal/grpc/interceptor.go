@@ -5,7 +5,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/ioncode/go_short/pkg/http/auth"
+
+	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/pkg/http/request/payload"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -16,7 +17,7 @@ import (
 const authMetadataKey = "authorization"
 
 // UnaryAuthInterceptor управляет контейнером payload и сессионным токеном в metadata.
-func UnaryAuthInterceptor(am *auth.AuthMiddleware) grpc.UnaryServerInterceptor {
+func UnaryAuthInterceptor(tm *auth.TokenManager) grpc.UnaryServerInterceptor {
 	return func(
 		ctx context.Context,
 		req any,
@@ -38,13 +39,13 @@ func UnaryAuthInterceptor(am *auth.AuthMiddleware) grpc.UnaryServerInterceptor {
 		var userID uuid.UUID
 		if token != "" {
 			var err error
-			userID, err = am.DecodeToken(token)
+			userID, err = tm.DecodeToken(token)
 			if err != nil {
 				return nil, status.Error(codes.Unauthenticated, "invalid authorization token")
 			}
 		} else {
 			userID = uuid.New()
-			encoded, err := am.EncodeToken(userID)
+			encoded, err := tm.EncodeToken(userID)
 			if err != nil {
 				return nil, status.Error(codes.Internal, "failed to issue user session")
 			}

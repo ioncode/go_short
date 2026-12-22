@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/netip"
 
+	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/httpcodec"
+	"go.uber.org/zap"
 )
 
 // StatsService определяет интерфейс для получения агрегированной статистики сервиса.
@@ -54,7 +56,8 @@ func GetStats(s StatsService, codec *httpcodec.Codec) http.HandlerFunc {
 	return func(res http.ResponseWriter, req *http.Request) {
 		stats, err := s.GetStats(req.Context())
 		if err != nil {
-			writeJSONError(res, err.Error(), http.StatusInternalServerError, codec)
+			logger.Log.Error("Ошибка получения статистики сервиса", zap.Error(err))
+			writeJSONError(res, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError, codec)
 			return
 		}
 

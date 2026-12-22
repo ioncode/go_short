@@ -8,7 +8,7 @@ import (
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/repository"
 	"github.com/ioncode/go_short/internal/service"
-	"github.com/ioncode/go_short/pkg/http/auth"
+	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

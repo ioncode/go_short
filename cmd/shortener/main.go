@@ -53,7 +53,7 @@ func main() {
 		zap.String("HTTP address", cfg.ServerAddress),
 		zap.String("gRPC address", cfg.GRPCServerAddress),
 		zap.String("storage_path", cfg.StoragePath),
-		zap.String("DataBase_DSN", cfg.DataBaseDSN),
+		zap.Bool("database_enabled", cfg.DataBaseDSN != ""),
 		zap.Bool("TLS", cfg.EnableHTTPS),
 	)
 

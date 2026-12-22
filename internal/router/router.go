@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -109,28 +110,51 @@ func Serve(ctx context.Context, config *config.Config) error {
 		return grpcSrv.Serve(lis)
 	})
 
-	// 3. Синхронный Graceful Shutdown по <-localCtx.Done()
+	// 3. Параллельный Graceful Shutdown по <-localCtx.Done()
 	eg.Go(func() error {
 		<-localCtx.Done()
 
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		var errs error
-		errs = errors.Join(errs, srv.Shutdown(shutdownCtx))
+		var (
+			wg      sync.WaitGroup
+			httpErr error
+		)
 
+		// Параллельно запускаем плавную остановку HTTP-сервера
+		wg.Go(func() {
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				httpErr = fmt.Errorf("остановка HTTP-сервера: %w", err)
+			}
+		})
+
+		// Параллельно запускаем плавную остановку gRPC-сервера с принудительным Stop по общему дедлайну
 		grpcDone := make(chan struct{})
 		go func() {
 			grpcSrv.GracefulStop()
 			close(grpcDone)
 		}()
-		select {
-		case <-grpcDone:
-		case <-shutdownCtx.Done():
-			grpcSrv.Stop()
+
+		wg.Go(func() {
+			select {
+			case <-grpcDone:
+			case <-shutdownCtx.Done():
+				logger.Log.Warn("Таймаут плавной остановки gRPC-сервера, активные запросы будут принудительно прерваны")
+				grpcSrv.Stop()
+				<-grpcDone
+			}
+		})
+
+		wg.Wait()
+
+		var errs error
+		errs = errors.Join(errs, httpErr)
+		if err := auditor.Shutdown(5 * time.Second); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("остановка подсистемы аудита: %w", err))
 		}
 
-		return errors.Join(errs, auditor.Shutdown(5*time.Second))
+		return errs
 	})
 
 	// Ждем завершения процессов веб-компонента.

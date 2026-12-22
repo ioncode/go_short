@@ -21,6 +21,7 @@ func TestParseFlags_Defaults(t *testing.T) {
 	assert.Empty(t, cfg.AuditURL)
 	assert.False(t, cfg.EnableHTTPS)
 	assert.Empty(t, cfg.TrustedSubnet)
+	assert.Equal(t, ":3200", cfg.GRPCServerAddress)
 }
 
 func TestParseFlags_PriorityChain(t *testing.T) {
@@ -29,6 +30,7 @@ func TestParseFlags_PriorityChain(t *testing.T) {
 	configFile := filepath.Join(tmpDir, "config.json")
 	jsonContent := `{
 		"server_address": "localhost:9000",
+		"grpc_server_address": "localhost:9200",
 		"base_url": "https://example.com",
 		"file_storage_path": "/tmp/json_storage.json",
 		"database_dsn": "postgres://json_user@localhost/db",
@@ -62,6 +64,7 @@ func TestParseFlags_PriorityChain(t *testing.T) {
 	assert.Equal(t, "http://json.local", cfg.AuditURL)
 	assert.True(t, cfg.EnableHTTPS)
 	assert.Equal(t, "10.0.0.0/8", cfg.TrustedSubnet)
+	assert.Equal(t, "localhost:9200", cfg.GRPCServerAddress)
 }
 
 func TestParseFlags_ConfigEnvOverridesFlag(t *testing.T) {
@@ -156,4 +159,22 @@ func TestParseFlags_TrustedSubnetPriority(t *testing.T) {
 		assert.Empty(t, got.TrustedSubnet)
 	})
 
+}
+
+func TestParseFlags_GRPCServerAddressPriority(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "grpc.json")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{"grpc_server_address":":3300"}`), 0600))
+
+	t.Run("flag overrides json", func(t *testing.T) {
+		got, err := ParseFlags([]string{"-c", cfgPath, "-g", ":3400"})
+		require.NoError(t, err)
+		assert.Equal(t, ":3400", got.GRPCServerAddress)
+	})
+
+	t.Run("env overrides flag", func(t *testing.T) {
+		t.Setenv("GRPC_SERVER_ADDRESS", ":3500")
+		got, err := ParseFlags([]string{"-c", cfgPath, "-g", ":3400"})
+		require.NoError(t, err)
+		assert.Equal(t, ":3500", got.GRPCServerAddress)
+	})
 }

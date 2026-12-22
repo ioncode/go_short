@@ -5,7 +5,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
+	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/pkg/http/request/payload"
 	"google.golang.org/grpc"
@@ -47,9 +49,13 @@ func UnaryAuthInterceptor(tm *auth.TokenManager) grpc.UnaryServerInterceptor {
 			userID = uuid.New()
 			encoded, err := tm.EncodeToken(userID)
 			if err != nil {
+				logger.Log.Error("Ошибка кодирования токена сессии", zap.Error(err))
 				return nil, status.Error(codes.Internal, "failed to issue user session")
 			}
-			_ = grpc.SendHeader(ctx, metadata.Pairs(authMetadataKey, encoded))
+			if err := grpc.SendHeader(ctx, metadata.Pairs(authMetadataKey, encoded)); err != nil {
+				logger.Log.Error("Ошибка отправки заголовка авторизации gRPC", zap.Error(err))
+				return nil, status.Error(codes.Internal, "failed to send authorization header")
+			}
 		}
 
 		payload.SetAuthorIDToContext(ctx, userID)

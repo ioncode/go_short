@@ -145,10 +145,22 @@ func TestGRPCServer_ErrorsAndTLS(t *testing.T) {
 		assert.Equal(t, codes.NotFound, status.Code(err))
 	})
 
-	t.Run("Битый токен в metadata возвращает Unauthenticated", func(t *testing.T) {
-		badCtx := metadata.AppendToOutgoingContext(ctx, authMetadataKey, "corrupted-token")
-		_, err := client.ListUserURLs(badCtx, &emptypb.Empty{})
+	t.Run("Пустой токен в metadata возвращает Unauthenticated", func(t *testing.T) {
+		emptyCtx := metadata.AppendToOutgoingContext(ctx, authMetadataKey, "")
+		_, err := client.ListUserURLs(emptyCtx, &emptypb.Empty{})
 		require.Error(t, err)
 		assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("Битый токен в metadata перевыпускает новую сессию", func(t *testing.T) {
+		var respHeader metadata.MD
+		corruptedCtx := metadata.AppendToOutgoingContext(ctx, authMetadataKey, "corrupted-token")
+		resp, err := client.ListUserURLs(corruptedCtx, &emptypb.Empty{}, grpc.Header(&respHeader))
+		require.NoError(t, err)
+		assert.Empty(t, resp.GetUrl())
+
+		newTokens := respHeader.Get(authMetadataKey)
+		require.NotEmpty(t, newTokens)
+		assert.NotEqual(t, "corrupted-token", newTokens[0])
 	})
 }

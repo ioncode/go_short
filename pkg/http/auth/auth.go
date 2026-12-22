@@ -50,20 +50,35 @@ func NewAuthMiddleware(tm *auth.TokenManager) *AuthMiddleware {
 // устанавливает подписанную куку в ответ и сохраняет идентификатор в контекст запроса.
 func (am *AuthMiddleware) EnsureUserHasID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, err := am.extractUserID(r)
+		var (
+			rawToken string
+			present  bool
+		)
+		if cookie, err := r.Cookie(cookieName); err == nil {
+			rawToken = cookie.Value
+			present = true
+		}
 
+		userID, newToken, issued, err := am.tm.ResolveSession(rawToken, present)
 		if err != nil {
-			if errors.Is(err, ErrEmptyCookieMsg) {
+			if errors.Is(err, auth.ErrEmptyToken) {
 				http.Error(w, "Кука не содержит ID пользователя", http.StatusUnauthorized)
 				return
 			}
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+			return
+		}
 
-			var genErr error
-			userID, genErr = am.issueNewUserSession(w)
-			if genErr != nil {
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-				return
-			}
+		if issued {
+			http.SetCookie(w, &http.Cookie{
+				Name:     cookieName,
+				Value:    newToken,
+				Path:     "/",
+				Expires:  time.Now().Add(365 * 24 * time.Hour),
+				HttpOnly: true,
+				Secure:   false,
+				SameSite: http.SameSiteLaxMode,
+			})
 		}
 
 		payload.SetAuthorID(r, userID)

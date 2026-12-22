@@ -2,9 +2,9 @@ package grpcserver
 
 import (
 	"context"
+	"errors"
 	"strings"
 
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/ioncode/go_short/internal/logger"
@@ -31,35 +31,34 @@ func UnaryAuthInterceptor(tm *auth.TokenManager) grpc.UnaryServerInterceptor {
 
 		ctx = context.WithValue(ctx, payload.PayloadContextKey, container)
 
-		var token string
+		var (
+			token   string
+			present bool
+		)
 		if md, ok := metadata.FromIncomingContext(ctx); ok {
 			if vals := md.Get(authMetadataKey); len(vals) > 0 {
 				token = strings.TrimSpace(vals[0])
+				present = true
 			}
 		}
 
-		var userID uuid.UUID
-		if token != "" {
-			var err error
-			userID, err = tm.DecodeToken(token)
-			if err != nil {
-				return nil, status.Error(codes.Unauthenticated, "invalid authorization token")
+		userID, newToken, issued, err := tm.ResolveSession(token, present)
+		if err != nil {
+			if errors.Is(err, auth.ErrEmptyToken) {
+				return nil, status.Error(codes.Unauthenticated, "authorization token is empty")
 			}
-		} else {
-			userID = uuid.New()
-			encoded, err := tm.EncodeToken(userID)
-			if err != nil {
-				logger.Log.Error("Ошибка кодирования токена сессии", zap.Error(err))
-				return nil, status.Error(codes.Internal, "failed to issue user session")
-			}
-			if err := grpc.SendHeader(ctx, metadata.Pairs(authMetadataKey, encoded)); err != nil {
+			logger.Log.Error("Ошибка инициализации сессии gRPC", zap.Error(err))
+			return nil, status.Error(codes.Internal, "failed to issue user session")
+		}
+
+		if issued {
+			if err := grpc.SendHeader(ctx, metadata.Pairs(authMetadataKey, newToken)); err != nil {
 				logger.Log.Error("Ошибка отправки заголовка авторизации gRPC", zap.Error(err))
 				return nil, status.Error(codes.Internal, "failed to send authorization header")
 			}
 		}
 
 		payload.SetAuthorIDToContext(ctx, userID)
-
 		return handler(ctx, req)
 	}
 }

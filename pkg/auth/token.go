@@ -54,3 +54,27 @@ func UserIDFromContext(ctx context.Context) (uuid.UUID, error) {
 	}
 	return id, nil
 }
+
+// ResolveSession реализует единую политику управления сессиями для HTTP и gRPC:
+//   - если носитель токена (кука/заголовок) передан, но пуст — возвращает ErrEmptyToken;
+//   - если токен валиден — возвращает расшифрованный userID и флаг issued = false;
+//   - если токен отсутствует или повреждён/не прошёл проверку подписи — генерирует
+//     новый userID, кодирует новый токен и возвращает его с флагом issued = true.
+func (tm *TokenManager) ResolveSession(token string, present bool) (userID uuid.UUID, newToken string, issued bool, err error) {
+	if present {
+		if token == "" {
+			return uuid.Nil, "", false, ErrEmptyToken
+		}
+		if id, decErr := tm.DecodeToken(token); decErr == nil {
+			return id, "", false, nil
+		}
+	}
+
+	userID = uuid.New()
+	newToken, err = tm.EncodeToken(userID)
+	if err != nil {
+		return uuid.Nil, "", false, err
+	}
+
+	return userID, newToken, true, nil
+}

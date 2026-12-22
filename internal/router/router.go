@@ -30,6 +30,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc"
 )
 
 // Оставляем общую мидлварь только для CORS (ставим на весь роутер)
@@ -49,7 +50,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 // Применяет оптимизацию middleware логирования на этапе инициализации в зависимости
 // от установленного в конфигурации уровня логирования.
 func Serve(ctx context.Context, config *config.Config) error {
-	router, repo, auditor, svc, authMiddleware := initCore(ctx, config)
+	router, repo, auditor, svc, tokenManager := initCore(ctx, config)
 	defer func() {
 		_ = repo.Close()
 	}()
@@ -81,33 +82,44 @@ func Serve(ctx context.Context, config *config.Config) error {
 		}
 		srv.TLSConfig = tlsCfg
 	}
-	grpcSrv := grpcserver.NewServer(svc, config.ShortBaseURL, authMiddleware, tlsCfg)
+	grpcSrv := grpcserver.NewServer(svc, config.ShortBaseURL, tokenManager, tlsCfg)
 
-	// 1. Запуск HTTP/HTTPS-сервера
+	// Открываем оба сокета синхронно до запуска горутин (fail-fast при занятом порте)
+	httpLis, err := net.Listen("tcp", config.ServerAddress)
+	if err != nil {
+		return fmt.Errorf("ошибка привязки HTTP-адреса %s: %w", config.ServerAddress, err)
+	}
+
+	grpcLis, err := net.Listen("tcp", config.GRPCServerAddress)
+	if err != nil {
+		_ = httpLis.Close()
+		return fmt.Errorf("ошибка привязки gRPC-адреса %s: %w", config.GRPCServerAddress, err)
+	}
+
+	// 1. Запуск HTTP/HTTPS-сервера на готовом listener
 	eg.Go(func() error {
 		if config.EnableHTTPS {
-			logger.Log.Info("Запуск HTTPS сервера", zap.String("address", config.ServerAddress))
-			if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Log.Info("Запуск HTTPS сервера", zap.String("address", httpLis.Addr().String()))
+			if err := srv.ServeTLS(httpLis, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return fmt.Errorf("ошибка запуска HTTPS сервера: %w", err)
 			}
 			return nil
 		}
 
-		logger.Log.Info("Запуск HTTP сервера", zap.String("address", config.ServerAddress))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Log.Info("Запуск HTTP сервера", zap.String("address", httpLis.Addr().String()))
+		if err := srv.Serve(httpLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("ошибка запуска HTTP сервера: %w", err)
 		}
 		return nil
 	})
 
-	// 2. Запуск gRPC
+	// 2. Запуск gRPC-сервера на готовом listener
 	eg.Go(func() error {
-		lis, err := net.Listen("tcp", config.GRPCServerAddress)
-		if err != nil {
-			return fmt.Errorf("grpc listen: %w", err)
+		logger.Log.Info("Запуск gRPC сервера", zap.String("address", grpcLis.Addr().String()))
+		if err := grpcSrv.Serve(grpcLis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			return fmt.Errorf("ошибка запуска gRPC сервера: %w", err)
 		}
-		logger.Log.Info("Запуск gRPC сервера", zap.String("address", config.GRPCServerAddress))
-		return grpcSrv.Serve(lis)
+		return nil
 	})
 
 	// 3. Параллельный Graceful Shutdown по <-localCtx.Done()

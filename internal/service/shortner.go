@@ -133,6 +133,8 @@ func (s *Shortner) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, erro
 //   - error: nil при успехе; repository.ErrSiteExists при дубликате оригинального URL;
 //     системная ошибка, если лимит попыток исчерпан или недоступно хранилище.
 func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error) {
+	// нормализуем URL независимо от транспорта
+	url = url.Normalize()
 	// Запускаем цикл оптимистичной вставки с лимитом итераций (Go 1.22+ синтаксис).
 	// Fail-Fast: защищает горутину от зависания и DoS-эффекта при системных сбоях.
 	for range maxShortenRetries {
@@ -194,7 +196,7 @@ func (s *Shortner) BatchShort(ctx context.Context, items []model.BatchPostReques
 
 		newSites[i] = model.Site{
 			CorrelationID: items[i].CorrelationID,
-			URL:           items[i].URL,
+			URL:           items[i].URL.Normalize(),
 			ShortURL:      alias,
 			UserID:        user.ID,
 		}

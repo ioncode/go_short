@@ -13,15 +13,18 @@ type ShortURL string
 // URL представляет собой полный оригинальный веб-адрес, прошедший валидацию и нормализацию.
 type URL string
 
+// Normalize приводит URL к каноническому виду для консистентного хранения и поиска дубликатов.
+func (u URL) Normalize() URL {
+	return URL(strings.ToLower(strings.TrimSpace(string(u))))
+}
+
 // UnmarshalJSON реализует интерфейс json.Unmarshaler для типа URL.
-// Метод автоматически приводит входящую строку с адресом к нижнему регистру для консистентного хранения.
 func (u *URL) UnmarshalJSON(data []byte) error {
 	var rawString string
 	if err := json.Unmarshal(data, &rawString); err != nil {
 		return err
 	}
-	processed := strings.ToLower(rawString)
-	*u = URL(processed)
+	*u = URL(rawString).Normalize()
 	return nil
 }
 

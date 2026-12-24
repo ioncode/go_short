@@ -6,10 +6,12 @@ import (
 	"net/url"
 
 	"github.com/google/uuid"
+	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
+	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -48,9 +50,9 @@ func (s *ShortenerServer) ShortenURL(ctx context.Context, req *proto.URLShortenR
 	}
 
 	alias, err := s.svc.Short(model.URL(req.GetUrl()), model.User{ID: uid})
-	// в http мы можем вернуть и статус конфликта и старую укороченную ссылку, в grpc ИЛИ ошибка ИЛИ корректный ответ (без статуса ошибки)
 	if err != nil && !errors.Is(err, service.ErrURLAlreadyExists) {
-		return nil, status.Error(codes.Internal, err.Error())
+		logger.Log.Error("gRPC ShortenURL: ошибка сокращения ссылки", zap.Error(err))
+		return nil, status.Error(codes.Internal, "internal server error")
 	}
 
 	u := *s.baseURL
@@ -73,7 +75,8 @@ func (s *ShortenerServer) ExpandURL(ctx context.Context, req *proto.URLExpandReq
 
 	site, err := s.svc.Get(model.ShortURL(req.GetId()), uid)
 	if err != nil {
-		return nil, status.Error(codes.NotFound, err.Error())
+		logger.Log.Warn("gRPC ExpandURL: ссылка не найдена", zap.String("id", req.GetId()), zap.Error(err))
+		return nil, status.Error(codes.NotFound, "url not found")
 	}
 	if site.DeletedFlag {
 		return nil, status.Error(codes.FailedPrecondition, "url deleted")
@@ -92,7 +95,8 @@ func (s *ShortenerServer) ListUserURLs(ctx context.Context, _ *emptypb.Empty) (*
 
 	items, err := s.svc.GetByUser(uid)
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		logger.Log.Error("gRPC ListUserURLs: ошибка получения списка ссылок", zap.Stringer("user_id", uid), zap.Error(err))
+		return nil, status.Error(codes.Internal, "internal server error")
 	}
 
 	list := make([]*proto.URLData, 0, len(items))

@@ -7,7 +7,7 @@ import (
 	"net/url"
 
 	"github.com/ioncode/go_short/internal/model"
-	"github.com/ioncode/go_short/internal/repository"
+	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg/http/auth"
 	"github.com/ioncode/httpcodec"
 )
@@ -48,7 +48,7 @@ func Post(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http.Ha
 		alias, err := s.Short(model.URL(rawURL), model.User{ID: userID})
 		respStatus := http.StatusCreated
 		if err != nil {
-			if errors.Is(err, repository.ErrSiteExists) {
+			if errors.Is(err, service.ErrURLAlreadyExists) {
 				respStatus = http.StatusConflict
 			} else {
 				http.Error(res, err.Error(), http.StatusBadRequest)
@@ -100,7 +100,7 @@ func APIPost(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http
 		alias, err := s.Short(requestModel.URL, model.User{ID: userID})
 		respStatus := http.StatusCreated
 		if err != nil {
-			if errors.Is(err, repository.ErrSiteExists) {
+			if errors.Is(err, service.ErrURLAlreadyExists) {
 				respStatus = http.StatusConflict
 			} else {
 				writeJSONError(res, err.Error(), http.StatusBadRequest, codec)

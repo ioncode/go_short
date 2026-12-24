@@ -230,7 +230,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
 			shortFn: func(u model.URL, user model.User) (model.ShortURL, error) {
 				assert.Equal(t, testUserID, user.ID)
-				return "abc12345", repository.ErrSiteExists
+				return "abc12345", service.ErrURLAlreadyExists
 			},
 		}, baseURL)
 

@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ioncode/go_short/internal/model"
-	"github.com/ioncode/go_short/internal/repository"
+	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
 	"google.golang.org/grpc/codes"
@@ -49,7 +49,7 @@ func (s *ShortenerServer) ShortenURL(ctx context.Context, req *proto.URLShortenR
 
 	alias, err := s.svc.Short(model.URL(req.GetUrl()), model.User{ID: uid})
 	// в http мы можем вернуть и статус конфликта и старую укороченную ссылку, в grpc ИЛИ ошибка ИЛИ корректный ответ (без статуса ошибки)
-	if err != nil && !errors.Is(err, repository.ErrSiteExists) {
+	if err != nil && !errors.Is(err, service.ErrURLAlreadyExists) {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 

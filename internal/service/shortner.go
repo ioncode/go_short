@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"math/rand/v2"
 	"time"
@@ -22,6 +23,8 @@ const (
 	// генерации уникального алиаса при коллизиях в конкурентной среде.
 	maxShortenRetries = 3
 )
+
+var ErrURLAlreadyExists = errors.New("url already exists")
 
 // stringWithCharset генерирует псевдослучайную строку заданной длины,
 // используя символы из константы charset.
@@ -159,7 +162,7 @@ func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error)
 		if errors.Is(err, repository.ErrSiteExists) {
 			s.notifyAudit(audit.ActionShorten, string(url), user.ID)
 			// Возвращаем ранее созданный алиас и ошибку-маркер для хэндлера (HTTP 409 Conflict)
-			return existingAlias, err
+			return existingAlias, fmt.Errorf("%w: %w", ErrURLAlreadyExists, err)
 		}
 
 		// Сценарий Б: Сгенерированная строка совпала с чужим алиасом в базе (редчайшая коллизия)

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/url"
 
+	"github.com/google/uuid"
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/repository"
-	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
 	"google.golang.org/grpc/codes"
@@ -15,15 +15,22 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+// ShortenerService определяет интерфейс бизнес-логики для gRPC-фасада.
+type ShortenerService interface {
+	Short(url model.URL, user model.User) (model.ShortURL, error)
+	Get(alias model.ShortURL) (model.Site, error)
+	GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
+}
+
 // ShortenerServer реализует gRPC-контракт proto.ShortenerServiceServer.
 type ShortenerServer struct {
 	proto.UnimplementedShortenerServiceServer
-	svc     *service.Shortner
+	svc     ShortenerService
 	baseURL *url.URL
 }
 
 // NewShortenerServer создаёт экземпляр gRPC-сервера поверх сервисного слоя.
-func NewShortenerServer(svc *service.Shortner, baseURL *url.URL) *ShortenerServer {
+func NewShortenerServer(svc ShortenerService, baseURL *url.URL) *ShortenerServer {
 	return &ShortenerServer{
 		svc:     svc,
 		baseURL: baseURL,

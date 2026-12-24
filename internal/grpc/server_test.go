@@ -3,17 +3,21 @@ package grpcserver
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/url"
 	"path/filepath"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/securecookie"
+	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/repository"
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
 	"github.com/ioncode/go_short/pkg/auth"
+	"github.com/ioncode/go_short/pkg/http/request/payload"
 	"github.com/ioncode/go_short/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -162,5 +166,126 @@ func TestGRPCServer_ErrorsAndTLS(t *testing.T) {
 		newTokens := respHeader.Get(authMetadataKey)
 		require.NotEmpty(t, newTokens)
 		assert.NotEqual(t, "corrupted-token", newTokens[0])
+	})
+}
+
+type mockShortenerService struct {
+	shortFn     func(url model.URL, user model.User) (model.ShortURL, error)
+	getFn       func(alias model.ShortURL) (model.Site, error)
+	getByUserFn func(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
+}
+
+func (m *mockShortenerService) Short(u model.URL, user model.User) (model.ShortURL, error) {
+	return m.shortFn(u, user)
+}
+
+func (m *mockShortenerService) Get(alias model.ShortURL) (model.Site, error) {
+	return m.getFn(alias)
+}
+
+func (m *mockShortenerService) GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+	return m.getByUserFn(userID)
+}
+
+// contextWithUserID создаёт контекст с записанным в payload идентификатором пользователя.
+func contextWithUserID(id uuid.UUID) context.Context {
+	container := payload.Get()
+	ctx := context.WithValue(context.Background(), payload.PayloadContextKey, container)
+	payload.SetAuthorIDToContext(ctx, id)
+	return ctx
+}
+
+func TestShortenerServer_Unit(t *testing.T) {
+	baseURL, err := url.Parse("http://localhost:8080/")
+	require.NoError(t, err)
+
+	testUserID := uuid.New()
+	authCtx := contextWithUserID(testUserID)
+
+	t.Run("ShortenURL: отсутствие userID в контексте возвращает Unauthenticated", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{}, baseURL)
+
+		_, err := srv.ShortenURL(context.Background(), proto.URLShortenRequest_builder{
+			Url: new("https://example.com"),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("ShortenURL: сбой сервисного слоя возвращает Internal", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{
+			shortFn: func(u model.URL, user model.User) (model.ShortURL, error) {
+				return "", errors.New("db write failed")
+			},
+		}, baseURL)
+
+		_, err := srv.ShortenURL(authCtx, proto.URLShortenRequest_builder{
+			Url: new("https://example.com"),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.Internal, status.Code(err))
+	})
+
+	t.Run("ShortenURL: ErrSiteExists возвращает результат без ошибки", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{
+			shortFn: func(u model.URL, user model.User) (model.ShortURL, error) {
+				assert.Equal(t, testUserID, user.ID)
+				return "abc12345", repository.ErrSiteExists
+			},
+		}, baseURL)
+
+		resp, err := srv.ShortenURL(authCtx, proto.URLShortenRequest_builder{
+			Url: new("https://example.com"),
+		}.Build())
+		require.NoError(t, err)
+		assert.Equal(t, "http://localhost:8080/abc12345", resp.GetResult())
+	})
+
+	t.Run("ExpandURL: пустой ID возвращает InvalidArgument", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{}, baseURL)
+
+		_, err := srv.ExpandURL(context.Background(), proto.URLExpandRequest_builder{
+			Id: new(""),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.InvalidArgument, status.Code(err))
+	})
+
+	t.Run("ExpandURL: удалённая ссылка (DeletedFlag) возвращает FailedPrecondition", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{
+			getFn: func(alias model.ShortURL) (model.Site, error) {
+				assert.Equal(t, model.ShortURL("del123"), alias)
+				return model.Site{
+					URL:         "https://example.com",
+					DeletedFlag: true,
+				}, nil
+			},
+		}, baseURL)
+
+		_, err := srv.ExpandURL(context.Background(), proto.URLExpandRequest_builder{
+			Id: new("del123"),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+	})
+
+	t.Run("ListUserURLs: отсутствие userID в контексте возвращает Unauthenticated", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{}, baseURL)
+
+		_, err := srv.ListUserURLs(context.Background(), &emptypb.Empty{})
+		require.Error(t, err)
+		assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("ListUserURLs: сбой GetByUser возвращает Internal", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{
+			getByUserFn: func(userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+				return nil, errors.New("db query failed")
+			},
+		}, baseURL)
+
+		_, err := srv.ListUserURLs(authCtx, &emptypb.Empty{})
+		require.Error(t, err)
+		assert.Equal(t, codes.Internal, status.Code(err))
 	})
 }

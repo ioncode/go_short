@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"net/url"
 
-	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/proto"
 	"google.golang.org/grpc"
@@ -14,7 +13,7 @@ import (
 // NewServer собирает сконфигурированный gRPC-сервер с перехватчиком авторизации
 // и опциональным шифрованием TLS.
 func NewServer(
-	svc *service.Shortner,
+	svc ShortenerService,
 	baseURL *url.URL,
 	tm *auth.TokenManager,
 	tlsCfg *tls.Config,

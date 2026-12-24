@@ -1,21 +1,24 @@
 package handler_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/ioncode/go_short/internal/handler"
 	"github.com/ioncode/go_short/internal/model"
+	"github.com/ioncode/go_short/pkg/http/request/payload"
 )
 
 type MockGetService struct {
 	MockGet func(alias string) (string, error)
 }
 
-func (m *MockGetService) Get(alias model.ShortURL) (model.Site, error) {
+func (m *MockGetService) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 	URL, error := m.MockGet(string(alias))
 	site := model.Site{
 		URL:      model.URL(URL),
@@ -30,6 +33,7 @@ func TestGet(t *testing.T) {
 		name           string                           // 16 байт (указатель + число)
 		expectedBody   string                           // 16 байт (указатель + число)
 		expectedStatus int                              // 8 байт (число)
+		skipAuth       bool                             // пропустить автоматическое создание пользователя в тесте
 	}{
 		{
 			name:           "Correct request",
@@ -47,6 +51,12 @@ func TestGet(t *testing.T) {
 				return "", errors.New("Some problems in service")
 			},
 		},
+		{
+			name:           "Unauthorized request",
+			skipAuth:       true,
+			expectedStatus: http.StatusUnauthorized,
+			expectedBody:   "Ошибка авторизации\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,6 +65,16 @@ func TestGet(t *testing.T) {
 			}
 			handler := handler.Get(service)
 			req := httptest.NewRequest(http.MethodGet, "/123", nil)
+
+			if !tt.skipAuth {
+				container := payload.Get()
+				defer container.Release()
+
+				ctx := context.WithValue(req.Context(), payload.PayloadContextKey, container)
+				req = req.WithContext(ctx)
+				payload.SetAuthorID(req, uuid.New())
+
+			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
 			res := w.Result()

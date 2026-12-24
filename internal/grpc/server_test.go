@@ -36,7 +36,7 @@ func startTestGRPCServer(t *testing.T, enableTLS bool) (string, *tls.Config) {
 
 	storageFile := filepath.Join(t.TempDir(), "grpc_test_storage.json")
 	repo := repository.NewMapRepository(storageFile)
-	svc := service.NewShortner(repo)
+	svc := service.NewShortner(repo, nil)
 
 	hashKey := securecookie.GenerateRandomKey(64)
 	sc := securecookie.New(hashKey, nil)
@@ -171,7 +171,7 @@ func TestGRPCServer_ErrorsAndTLS(t *testing.T) {
 
 type mockShortenerService struct {
 	shortFn     func(url model.URL, user model.User) (model.ShortURL, error)
-	getFn       func(alias model.ShortURL) (model.Site, error)
+	getFn       func(alias model.ShortURL, userID uuid.UUID) (model.Site, error)
 	getByUserFn func(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
 }
 
@@ -179,8 +179,8 @@ func (m *mockShortenerService) Short(u model.URL, user model.User) (model.ShortU
 	return m.shortFn(u, user)
 }
 
-func (m *mockShortenerService) Get(alias model.ShortURL) (model.Site, error) {
-	return m.getFn(alias)
+func (m *mockShortenerService) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+	return m.getFn(alias, userID)
 }
 
 func (m *mockShortenerService) GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
@@ -244,7 +244,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 	t.Run("ExpandURL: пустой ID возвращает InvalidArgument", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{}, baseURL)
 
-		_, err := srv.ExpandURL(context.Background(), proto.URLExpandRequest_builder{
+		_, err := srv.ExpandURL(authCtx, proto.URLExpandRequest_builder{
 			Id: new(""),
 		}.Build())
 		require.Error(t, err)
@@ -253,7 +253,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ExpandURL: удалённая ссылка (DeletedFlag) возвращает FailedPrecondition", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			getFn: func(alias model.ShortURL) (model.Site, error) {
+			getFn: func(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 				assert.Equal(t, model.ShortURL("del123"), alias)
 				return model.Site{
 					URL:         "https://example.com",
@@ -262,7 +262,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 			},
 		}, baseURL)
 
-		_, err := srv.ExpandURL(context.Background(), proto.URLExpandRequest_builder{
+		_, err := srv.ExpandURL(authCtx, proto.URLExpandRequest_builder{
 			Id: new("del123"),
 		}.Build())
 		require.Error(t, err)

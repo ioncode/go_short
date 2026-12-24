@@ -43,7 +43,7 @@ func TestMapShortner_Short(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := service.NewShortner(tt.r)
+			s := service.NewShortner(tt.r, nil)
 			got, gotErr := s.Short(tt.URL, model.User{ID: uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")})
 			if gotErr != nil && !errors.Is(gotErr, repository.ErrSiteExists) {
 				if !tt.wantErr {
@@ -95,8 +95,8 @@ func TestMapShortner_Get(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := service.NewShortner(tt.r)
-			got, gotErr := s.Get(tt.alias)
+			s := service.NewShortner(tt.r, nil)
+			got, gotErr := s.Get(tt.alias, uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e"))
 			if gotErr != nil {
 				if !tt.wantErr {
 					t.Errorf("Get() failed: %v", gotErr)

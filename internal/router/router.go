@@ -23,9 +23,9 @@ import (
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
+	"github.com/ioncode/go_short/pkg/audit"
+	"github.com/ioncode/go_short/pkg/audit/remote"
 	tokenauth "github.com/ioncode/go_short/pkg/auth"
-	"github.com/ioncode/go_short/pkg/http/audit"
-	"github.com/ioncode/go_short/pkg/http/audit/remote"
 	"github.com/ioncode/go_short/pkg/http/auth"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -234,10 +234,10 @@ func initCore(ctx context.Context, config *config.Config) (http.Handler, service
 	tokenManager := tokenauth.NewTokenManager(sc)
 	authMiddleware := auth.NewAuthMiddleware(tokenManager)
 
-	service := service.NewShortner(repo)
-
 	// Передаем родительский ctx в аудитор
 	auditor := audit.New(ctx, logger.Log, 500, 4)
+
+	service := service.NewShortner(repo, auditor)
 
 	// Динамически подключаем аудит в файл, если передан параметр
 	if config.AuditFile != "" {
@@ -261,6 +261,6 @@ func initCore(ctx context.Context, config *config.Config) (http.Handler, service
 		}
 	}
 
-	router := buildHTTPRouter(config, repo, service, authMiddleware, auditor)
+	router := buildHTTPRouter(config, repo, service, authMiddleware)
 	return router, repo, auditor, service, tokenManager
 }

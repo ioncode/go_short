@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/repository"
+	"github.com/ioncode/go_short/pkg/audit"
 )
 
 const (
@@ -55,10 +56,16 @@ type DeleteTask struct {
 	Author  model.User
 }
 
+// EventNotifier определяет интерфейс асинхронного приёмника событий аудита.
+type EventNotifier interface {
+	Notify(event audit.Event)
+}
+
 // service struct
 type Shortner struct {
 	repository SiteRepository
 	taskChan   chan DeleteTask // Общий канал-приемник (результат Fan-In)
+	auditor    EventNotifier
 }
 
 // пул воркеров для асинхронного удаления
@@ -68,9 +75,10 @@ const deleteWorkerCount = 10
 const deleteBuffer = 10
 
 // service constructor with DI
-func NewShortner(r SiteRepository) *Shortner {
+func NewShortner(r SiteRepository, auditor EventNotifier) *Shortner {
 	s := &Shortner{
 		repository: r,
+		auditor:    auditor,
 		taskChan:   make(chan DeleteTask, deleteBuffer),
 	}
 	for i := range deleteWorkerCount {
@@ -80,12 +88,34 @@ func NewShortner(r SiteRepository) *Shortner {
 	return s
 }
 
+func (s *Shortner) notifyAudit(action audit.Action, targetURL string, userID uuid.UUID) {
+	if s.auditor == nil {
+		return
+	}
+	var uidPtr *uuid.UUID
+	if userID != uuid.Nil {
+		uidCopy := userID
+		uidPtr = &uidCopy
+	}
+	s.auditor.Notify(audit.Event{
+		TS:     time.Now().Unix(),
+		Action: action,
+		URL:    targetURL,
+		UserID: uidPtr,
+	})
+}
+
 func (s *Shortner) Enqueue(task DeleteTask) {
 	s.taskChan <- task
 }
 
-func (s *Shortner) Get(alias model.ShortURL) (model.Site, error) {
-	return s.repository.GetByAlias(alias)
+// Get отдает ссылку на сайт по укороченному алиасу, логируя факт отдачи пользователю в систему аудита при успешном возвращении НЕудаленного сайта
+func (s *Shortner) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+	site, err := s.repository.GetByAlias(alias)
+	if err == nil && !site.DeletedFlag {
+		s.notifyAudit(audit.ActionFollow, string(site.URL), userID)
+	}
+	return site, err
 }
 
 // Short выполняет конкурентное высокопроизводительное сокращение оригинального URL.
@@ -119,11 +149,13 @@ func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error)
 		// Новая сигнатура StoreSite возвращает (model.ShortUrl, error) из-под своего Lock.
 		existingAlias, err := s.repository.StoreSite(site)
 		if err == nil {
+			s.notifyAudit(audit.ActionShorten, string(url), user.ID)
 			return alias, nil // Новая ссылка успешно создана и сохранена
 		}
 
 		// Сценарий А: Оригинальный URL уже существует в базе (параллельный запрос выиграл гонку)
 		if errors.Is(err, repository.ErrSiteExists) {
+			s.notifyAudit(audit.ActionShorten, string(url), user.ID)
 			// Возвращаем ранее созданный алиас и ошибку-маркер для хэндлера (HTTP 409 Conflict)
 			return existingAlias, err
 		}

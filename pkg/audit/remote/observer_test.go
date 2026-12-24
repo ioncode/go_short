@@ -12,7 +12,7 @@ import (
 
 	json "github.com/goccy/go-json"
 	"github.com/google/uuid"
-	"github.com/ioncode/go_short/pkg/http/audit"
+	"github.com/ioncode/go_short/pkg/audit"
 	"github.com/stretchr/testify/assert"
 
 	"go.uber.org/zap"

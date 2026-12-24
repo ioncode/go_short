@@ -18,7 +18,7 @@ import (
 // ShortenerService определяет интерфейс бизнес-логики для gRPC-фасада.
 type ShortenerService interface {
 	Short(url model.URL, user model.User) (model.ShortURL, error)
-	Get(alias model.ShortURL) (model.Site, error)
+	Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error)
 	GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
 }
 
@@ -66,7 +66,12 @@ func (s *ShortenerServer) ExpandURL(ctx context.Context, req *proto.URLExpandReq
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 
-	site, err := s.svc.Get(model.ShortURL(req.GetId()))
+	uid, err := auth.UserIDFromContext(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "unauthorized")
+	}
+
+	site, err := s.svc.Get(model.ShortURL(req.GetId()), uid)
 	if err != nil {
 		return nil, status.Error(codes.NotFound, err.Error())
 	}

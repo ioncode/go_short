@@ -7,7 +7,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ioncode/go_short/internal/model"
-	"github.com/ioncode/go_short/pkg/http/audit"
 	"github.com/ioncode/go_short/pkg/http/auth"
 
 	"github.com/ioncode/httpcodec"
@@ -15,15 +14,20 @@ import (
 
 // Fetcher определяет интерфейс для поиска сайта по короткому алиасу.
 type Fetcher interface {
-	Get(alias model.ShortURL) (model.Site, error)
+	Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error)
 }
 
 // Get обрабатывает HTTP-запросы GET /{alias} для редиректа на оригинальный URL.
 func Get(s Fetcher) http.HandlerFunc {
 	return func(res http.ResponseWriter, req *http.Request) {
+		userID, err := auth.UserIDFromContext(req.Context())
+		if err != nil {
+			http.Error(res, "Ошибка авторизации", http.StatusUnauthorized)
+			return
+		}
 		path := chi.URLParam(req, "alias")
 		alias := model.ShortURL(path)
-		site, err := s.Get(alias)
+		site, err := s.Get(alias, userID)
 		if err != nil {
 			http.Error(res, string(alias)+": "+err.Error(), http.StatusBadRequest)
 			return
@@ -33,9 +37,6 @@ func Get(s Fetcher) http.HandlerFunc {
 			res.WriteHeader(http.StatusGone)
 			return
 		}
-
-		audit.SetAction(req, audit.ActionFollow)
-		audit.SetURL(req, string(site.URL))
 
 		http.Redirect(res, req, string(site.URL), http.StatusTemporaryRedirect)
 	}

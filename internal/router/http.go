@@ -9,13 +9,12 @@ import (
 	"github.com/ioncode/go_short/internal/handler"
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg"
-	"github.com/ioncode/go_short/pkg/http/audit"
 	"github.com/ioncode/go_short/pkg/http/auth"
 	"github.com/ioncode/go_short/pkg/http/request/payload"
 	"github.com/ioncode/httpcodec"
 )
 
-func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service *service.Shortner, authMiddleware *auth.AuthMiddleware, auditor *audit.Auditor) http.Handler {
+func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service *service.Shortner, authMiddleware *auth.AuthMiddleware) http.Handler {
 	router := chi.NewRouter()
 	// 1. Инициализируем кодек v0.0.4 через Functional Options.
 	// Выставляем жесткий лимит входящего тела в 8 КБ (8192 байта) для защиты от OOM.
@@ -42,14 +41,14 @@ func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service
 		r.Use(authMiddleware.EnsureUserHasID)
 
 		// 3. Регистрируем эндпоинты и пробрасываем кодек как зависимость во все POST-фабрики
-		r.With(auditor.Middleware).Get("/{alias}", handler.Get(service))
+		r.Get("/{alias}", handler.Get(service))
 		r.Get("/ping", handler.Ping(repo))
 
 		// Текстовый эндпоинт (Вход: text/plain, Выход: text/plain)
-		r.With(chiMiddleware.AllowContentType("text/plain"), auditor.Middleware).Post("/", handler.Post(service, config.ShortBaseURL, codec))
+		r.With(chiMiddleware.AllowContentType("text/plain")).Post("/", handler.Post(service, config.ShortBaseURL, codec))
 
 		// Одиночный REST API эндпоинт (Вход: JSON, Выход: JSON)
-		r.With(chiMiddleware.AllowContentType("application/json"), auditor.Middleware).Post("/api/shorten", handler.APIPost(service, config.ShortBaseURL, codec))
+		r.With(chiMiddleware.AllowContentType("application/json")).Post("/api/shorten", handler.APIPost(service, config.ShortBaseURL, codec))
 
 		// Пакетный REST API эндпоинт батчей (Вход: JSON-массив, Выход: JSON-массив)
 		r.With(chiMiddleware.AllowContentType("application/json")).Post("/api/shorten/batch", handler.APIPostBatch(service, config.ShortBaseURL, codec))

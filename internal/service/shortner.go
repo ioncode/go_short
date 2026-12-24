@@ -24,7 +24,13 @@ const (
 	maxShortenRetries = 3
 )
 
-var ErrURLAlreadyExists = errors.New("url already exists")
+var (
+	// ErrURLAlreadyExists возвращается, когда сокращаемый URL уже присутствует в хранилище.
+	ErrURLAlreadyExists = errors.New("url already exists")
+
+	// ErrURLNotFound возвращается, когда запрашиваемый короткий алиас не найден в хранилище.
+	ErrURLNotFound = errors.New("url not found")
+)
 
 // stringWithCharset генерирует псевдослучайную строку заданной длины,
 // используя символы из константы charset.
@@ -115,10 +121,17 @@ func (s *Shortner) Enqueue(task DeleteTask) {
 // Get отдает ссылку на сайт по укороченному алиасу, логируя факт отдачи пользователю в систему аудита при успешном возвращении НЕудаленного сайта
 func (s *Shortner) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 	site, err := s.repository.GetByAlias(alias)
-	if err == nil && !site.DeletedFlag {
+	if err != nil {
+		if errors.Is(err, repository.ErrSiteNotFound) {
+			return model.Site{}, fmt.Errorf("%w: %w", ErrURLNotFound, err)
+		}
+		return model.Site{}, err
+	}
+
+	if !site.DeletedFlag {
 		s.notifyAudit(audit.ActionFollow, string(site.URL), userID)
 	}
-	return site, err
+	return site, nil
 }
 
 // Short выполняет конкурентное высокопроизводительное сокращение оригинального URL.

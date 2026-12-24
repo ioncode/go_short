@@ -288,4 +288,47 @@ func TestShortenerServer_Unit(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, codes.Internal, status.Code(err))
 	})
+
+	t.Run("ExpandURL: отсутствие userID в контексте возвращает Unauthenticated", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{}, baseURL)
+
+		_, err := srv.ExpandURL(context.Background(), proto.URLExpandRequest_builder{
+			Id: new("abc12345"),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("ExpandURL: ненайденная ссылка (ErrURLNotFound) возвращает NotFound", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{
+			getFn: func(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+				assert.Equal(t, model.ShortURL("missing1"), alias)
+				assert.Equal(t, testUserID, userID)
+				return model.Site{}, service.ErrURLNotFound
+			},
+		}, baseURL)
+
+		_, err := srv.ExpandURL(authCtx, proto.URLExpandRequest_builder{
+			Id: new("missing1"),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.NotFound, status.Code(err))
+		assert.Equal(t, "url not found", status.Convert(err).Message())
+	})
+
+	t.Run("ExpandURL: сбой хранилища возвращает Internal без утечки деталей", func(t *testing.T) {
+		srv := NewShortenerServer(&mockShortenerService{
+			getFn: func(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+				return model.Site{}, errors.New("pq: connection refused")
+			},
+		}, baseURL)
+
+		_, err := srv.ExpandURL(authCtx, proto.URLExpandRequest_builder{
+			Id: new("any12345"),
+		}.Build())
+		require.Error(t, err)
+		assert.Equal(t, codes.Internal, status.Code(err))
+		assert.Equal(t, "internal server error", status.Convert(err).Message())
+	})
+
 }

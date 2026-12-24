@@ -75,9 +75,13 @@ func (s *ShortenerServer) ExpandURL(ctx context.Context, req *proto.URLExpandReq
 
 	site, err := s.svc.Get(model.ShortURL(req.GetId()), uid)
 	if err != nil {
-		logger.Log.Warn("gRPC ExpandURL: ссылка не найдена", zap.String("id", req.GetId()), zap.Error(err))
-		return nil, status.Error(codes.NotFound, "url not found")
+		if errors.Is(err, service.ErrURLNotFound) {
+			return nil, status.Error(codes.NotFound, "url not found")
+		}
+		logger.Log.Error("gRPC ExpandURL: ошибка получения ссылки", zap.String("id", req.GetId()), zap.Error(err))
+		return nil, status.Error(codes.Internal, "internal server error")
 	}
+
 	if site.DeletedFlag {
 		return nil, status.Error(codes.FailedPrecondition, "url deleted")
 	}

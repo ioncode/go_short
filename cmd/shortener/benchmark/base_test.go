@@ -43,7 +43,7 @@ func initBenchEnv(b *testing.B) BenchEnv {
 		StoragePath:   "", // Чистая RAM
 	}
 
-	appRouter, repo, _ := router.SetupRouter(ctx, cfg)
+	appRouter, repo, _, _ := router.SetupRouter(ctx, cfg)
 
 	// Прогревочный запрос для перехвата сессии инстанса роутера
 	warmupURL := "https://baseline-warmup.com"

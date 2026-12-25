@@ -50,10 +50,19 @@ func corsMiddleware(next http.Handler) http.Handler {
 // Применяет оптимизацию middleware логирования на этапе инициализации в зависимости
 // от установленного в конфигурации уровня логирования.
 func Serve(ctx context.Context, config *config.Config) error {
-	router, repo, auditor, svc, tokenManager := initCore(ctx, config)
+	router, repo, auditor, svc, tokenManager, err := initCore(ctx, config)
+	if err != nil {
+		if repo != nil {
+			_ = repo.Close()
+		}
+		return err
+	}
 	defer func() {
-		_ = repo.Close()
+		if closeErr := repo.Close(); closeErr != nil {
+			logger.Log.Error("Ошибка при закрытии БД", zap.Error(closeErr))
+		}
 	}()
+
 	// По умолчанию отдаем чистый роутер без накладных расходов логгера
 	var finalHandler = router
 
@@ -72,7 +81,6 @@ func Serve(ctx context.Context, config *config.Config) error {
 
 	var (
 		tlsCfg *tls.Config
-		err    error
 	)
 	// Настраиваем TLS до запуска горутин, чтобы сразу вернуть ошибку при сбое генерации
 	if config.EnableHTTPS {
@@ -187,14 +195,17 @@ func Serve(ctx context.Context, config *config.Config) error {
 //     DoS-защиты периметра и ограничивает капы буферов выделения памяти во избежание OOM.
 //  5. Формирует цепочку глобальных Middleware и монтирует эндпоинты API.
 //
-// Возвращает готовый к работе http.Handler, интерфейс хранилища и инстанс аудитора
-// для последующего контроля их жизненного цикла.
-func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor) {
-	h, repo, auditor, _, _ := initCore(ctx, config)
-	return h, repo, auditor
+// Возвращает готовый к работе http.Handler, интерфейс хранилища, инстанс аудитора
+// для последующего контроля их жизненного цикла и ошибку инициализации.
+func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, error) {
+	h, repo, auditor, _, _, err := initCore(ctx, config)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return h, repo, auditor, nil
 }
 
-func initCore(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, *service.Shortner, *tokenauth.TokenManager) {
+func initCore(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, *service.Shortner, *tokenauth.TokenManager, error) {
 	var repo service.SiteRepository
 	if config.DataBaseDSN == "" {
 		repo = repository.NewMapRepository(config.StoragePath)
@@ -261,6 +272,6 @@ func initCore(ctx context.Context, config *config.Config) (http.Handler, service
 		}
 	}
 
-	router := buildHTTPRouter(config, repo, service, authMiddleware)
-	return router, repo, auditor, service, tokenManager
+	router, err := buildHTTPRouter(config, repo, service, authMiddleware)
+	return router, repo, auditor, service, tokenManager, err
 }

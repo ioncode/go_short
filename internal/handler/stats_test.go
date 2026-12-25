@@ -72,13 +72,6 @@ func TestTrustedSubnetMiddleware_And_GetStats(t *testing.T) {
 			expectedStatus: http.StatusForbidden,
 		},
 		{
-			name:           "Отказ: невалидный CIDR в конфигурации",
-			trustedSubnet:  "invalid-cidr",
-			xRealIP:        "192.168.1.15",
-			serviceStats:   defaultStats,
-			expectedStatus: http.StatusForbidden,
-		},
-		{
 			name:           "Отказ: отсутствует заголовок X-Real-IP",
 			trustedSubnet:  "192.168.1.0/24",
 			xRealIP:        "",
@@ -115,7 +108,8 @@ func TestTrustedSubnetMiddleware_And_GetStats(t *testing.T) {
 				err:   tt.serviceErr,
 			}
 
-			mw := TrustedSubnetMiddleware(tt.trustedSubnet)
+			mw, err := TrustedSubnetMiddleware(tt.trustedSubnet)
+			require.NoError(t, err)
 			handlerChain := mw(GetStats(svc, codec))
 
 			req := httptest.NewRequest(http.MethodGet, "/api/internal/stats", nil)
@@ -137,5 +131,12 @@ func TestTrustedSubnetMiddleware_And_GetStats(t *testing.T) {
 				assert.Equal(t, *tt.expectedBody, actual)
 			}
 		})
+
+		t.Run("Ошибка инициализации при невалидном CIDR", func(t *testing.T) {
+			mw, err := TrustedSubnetMiddleware("invalid-cidr")
+			require.Error(t, err)
+			assert.Nil(t, mw)
+		})
+
 	}
 }

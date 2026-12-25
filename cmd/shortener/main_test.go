@@ -18,16 +18,18 @@ import (
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/router"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_main(t *testing.T) {
 	// запускаем тестовый сервер, будет выбран первый свободный порт
 	shortBaseURL, _ := url.Parse("http://localhost:8080/")
-	router, repo, _ := router.SetupRouter(context.Background(), &config.Config{
+	router, repo, _, err := router.SetupRouter(context.Background(), &config.Config{
 		ServerAddress: ":8080",
 		ShortBaseURL:  shortBaseURL,
 		StoragePath:   "test_storage.json",
 	})
+	require.NoError(t, err)
 	srv := httptest.NewServer(router)
 
 	t.Cleanup(func() {
@@ -213,13 +215,13 @@ func Test_InternalStats(t *testing.T) {
 	shortBaseURL, _ := url.Parse("http://localhost:8080/")
 	storageFile := "test_stats_storage.json"
 
-	r, repo, _ := router.SetupRouter(context.Background(), &config.Config{
+	r, repo, _, err := router.SetupRouter(context.Background(), &config.Config{
 		ServerAddress: ":8080",
 		ShortBaseURL:  shortBaseURL,
 		StoragePath:   storageFile,
 		TrustedSubnet: "192.168.1.0/24",
 	})
-
+	require.NoError(t, err)
 	srv := httptest.NewServer(r)
 	t.Cleanup(func() {
 		srv.Close()
@@ -286,13 +288,13 @@ func Test_InternalStats_EmptySubnet(t *testing.T) {
 	shortBaseURL, _ := url.Parse("http://localhost:8080/")
 	storageFile := "test_empty_subnet_storage.json"
 
-	r, repo, _ := router.SetupRouter(context.Background(), &config.Config{
+	r, repo, _, err := router.SetupRouter(context.Background(), &config.Config{
 		ServerAddress: ":8080",
 		ShortBaseURL:  shortBaseURL,
 		StoragePath:   storageFile,
 		TrustedSubnet: "",
 	})
-
+	require.NoError(t, err)
 	srv := httptest.NewServer(r)
 	t.Cleanup(func() {
 		srv.Close()

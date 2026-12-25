@@ -14,7 +14,7 @@ import (
 	"github.com/ioncode/httpcodec"
 )
 
-func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service *service.Shortner, authMiddleware *auth.AuthMiddleware) http.Handler {
+func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service *service.Shortner, authMiddleware *auth.AuthMiddleware) (http.Handler, error) {
 	router := chi.NewRouter()
 	// 1. Инициализируем кодек v0.0.4 через Functional Options.
 	// Выставляем жесткий лимит входящего тела в 8 КБ (8192 байта) для защиты от OOM.
@@ -33,8 +33,11 @@ func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service
 	)
 
 	// Внутренняя статистика (только проверка подсети, без генерации кук)
-	router.With(handler.TrustedSubnetMiddleware(config.TrustedSubnet)).
-		Get("/api/internal/stats", handler.GetStats(service, codec))
+	trustedMW, err := handler.TrustedSubnetMiddleware(config.TrustedSubnet)
+	if err != nil {
+		return nil, err
+	}
+	router.With(trustedMW).Get("/api/internal/stats", handler.GetStats(service, codec))
 
 	// Группа пользовательских эндпоинтов с авторизацией по куке
 	router.Group(func(r chi.Router) {
@@ -59,5 +62,5 @@ func buildHTTPRouter(config *config.Config, repo service.SiteRepository, service
 		// Запрос на пакетное удаление ссылок пользователя (Вход: JSON-массив, Выход: JSON-ошибка авторизации или заголовок 202)
 		r.Delete("/api/user/urls", handler.AsyncDeleteUserSites(service, codec))
 	})
-	return router
+	return router, nil
 }

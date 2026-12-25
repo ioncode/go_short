@@ -18,7 +18,7 @@ type MockGetService struct {
 	MockGet func(alias string) (string, error)
 }
 
-func (m *MockGetService) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+func (m *MockGetService) Get(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 	URL, error := m.MockGet(string(alias))
 	site := model.Site{
 		URL:      model.URL(URL),

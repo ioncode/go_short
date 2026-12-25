@@ -170,21 +170,21 @@ func TestGRPCServer_ErrorsAndTLS(t *testing.T) {
 }
 
 type mockShortenerService struct {
-	shortFn     func(url model.URL, user model.User) (model.ShortURL, error)
-	getFn       func(alias model.ShortURL, userID uuid.UUID) (model.Site, error)
-	getByUserFn func(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
+	shortFn     func(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error)
+	getFn       func(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error)
+	getByUserFn func(ctx context.Context, userID uuid.UUID) ([]model.UserSitesResponseItem, error)
 }
 
-func (m *mockShortenerService) Short(u model.URL, user model.User) (model.ShortURL, error) {
-	return m.shortFn(u, user)
+func (m *mockShortenerService) Short(ctx context.Context, u model.URL, user model.User) (model.ShortURL, error) {
+	return m.shortFn(ctx, u, user)
 }
 
-func (m *mockShortenerService) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
-	return m.getFn(alias, userID)
+func (m *mockShortenerService) Get(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+	return m.getFn(ctx, alias, userID)
 }
 
-func (m *mockShortenerService) GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
-	return m.getByUserFn(userID)
+func (m *mockShortenerService) GetByUser(ctx context.Context, userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+	return m.getByUserFn(ctx, userID)
 }
 
 // contextWithUserID создаёт контекст с записанным в payload идентификатором пользователя.
@@ -214,7 +214,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ShortenURL: сбой сервисного слоя возвращает Internal", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			shortFn: func(u model.URL, user model.User) (model.ShortURL, error) {
+			shortFn: func(ctx context.Context, u model.URL, user model.User) (model.ShortURL, error) {
 				return "", errors.New("db write failed")
 			},
 		}, baseURL)
@@ -228,7 +228,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ShortenURL: ErrSiteExists возвращает результат без ошибки", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			shortFn: func(u model.URL, user model.User) (model.ShortURL, error) {
+			shortFn: func(ctx context.Context, u model.URL, user model.User) (model.ShortURL, error) {
 				assert.Equal(t, testUserID, user.ID)
 				return "abc12345", service.ErrURLAlreadyExists
 			},
@@ -253,7 +253,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ExpandURL: удалённая ссылка (DeletedFlag) возвращает FailedPrecondition", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			getFn: func(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+			getFn: func(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 				assert.Equal(t, model.ShortURL("del123"), alias)
 				return model.Site{
 					URL:         "https://example.com",
@@ -279,7 +279,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ListUserURLs: сбой GetByUser возвращает Internal", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			getByUserFn: func(userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+			getByUserFn: func(ctx context.Context, userID uuid.UUID) ([]model.UserSitesResponseItem, error) {
 				return nil, errors.New("db query failed")
 			},
 		}, baseURL)
@@ -301,7 +301,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ExpandURL: ненайденная ссылка (ErrURLNotFound) возвращает NotFound", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			getFn: func(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+			getFn: func(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 				assert.Equal(t, model.ShortURL("missing1"), alias)
 				assert.Equal(t, testUserID, userID)
 				return model.Site{}, service.ErrURLNotFound
@@ -318,7 +318,7 @@ func TestShortenerServer_Unit(t *testing.T) {
 
 	t.Run("ExpandURL: сбой хранилища возвращает Internal без утечки деталей", func(t *testing.T) {
 		srv := NewShortenerServer(&mockShortenerService{
-			getFn: func(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+			getFn: func(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
 				return model.Site{}, errors.New("pq: connection refused")
 			},
 		}, baseURL)

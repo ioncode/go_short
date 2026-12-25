@@ -19,9 +19,9 @@ import (
 
 // ShortenerService определяет интерфейс бизнес-логики для gRPC-фасада.
 type ShortenerService interface {
-	Short(url model.URL, user model.User) (model.ShortURL, error)
-	Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error)
-	GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
+	Short(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error)
+	Get(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error)
+	GetByUser(ctx context.Context, userID uuid.UUID) ([]model.UserSitesResponseItem, error)
 }
 
 // ShortenerServer реализует gRPC-контракт proto.ShortenerServiceServer.
@@ -49,7 +49,7 @@ func (s *ShortenerServer) ShortenURL(ctx context.Context, req *proto.URLShortenR
 		return nil, status.Error(codes.Unauthenticated, "unauthorized")
 	}
 
-	alias, err := s.svc.Short(model.URL(req.GetUrl()), model.User{ID: uid})
+	alias, err := s.svc.Short(ctx, model.URL(req.GetUrl()), model.User{ID: uid})
 	if err != nil && !errors.Is(err, service.ErrURLAlreadyExists) {
 		logger.Log.Error("gRPC ShortenURL: ошибка сокращения ссылки", zap.Error(err))
 		return nil, status.Error(codes.Internal, "internal server error")
@@ -73,7 +73,7 @@ func (s *ShortenerServer) ExpandURL(ctx context.Context, req *proto.URLExpandReq
 		return nil, status.Error(codes.Unauthenticated, "unauthorized")
 	}
 
-	site, err := s.svc.Get(model.ShortURL(req.GetId()), uid)
+	site, err := s.svc.Get(ctx, model.ShortURL(req.GetId()), uid)
 	if err != nil {
 		if errors.Is(err, service.ErrURLNotFound) {
 			return nil, status.Error(codes.NotFound, "url not found")
@@ -97,7 +97,7 @@ func (s *ShortenerServer) ListUserURLs(ctx context.Context, _ *emptypb.Empty) (*
 		return nil, status.Error(codes.Unauthenticated, "unauthorized")
 	}
 
-	items, err := s.svc.GetByUser(uid)
+	items, err := s.svc.GetByUser(ctx, uid)
 	if err != nil {
 		logger.Log.Error("gRPC ListUserURLs: ошибка получения списка ссылок", zap.Stringer("user_id", uid), zap.Error(err))
 		return nil, status.Error(codes.Internal, "internal server error")

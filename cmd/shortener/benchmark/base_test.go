@@ -65,7 +65,7 @@ func initBenchEnv(b *testing.B) BenchEnv {
 	}
 
 	var userID uuid.UUID
-	if site, err := repo.GetByURL(model.URL(warmupURL)); err == nil {
+	if site, err := repo.GetByURL(ctx, model.URL(warmupURL)); err == nil {
 		userID = site.UserID
 	}
 

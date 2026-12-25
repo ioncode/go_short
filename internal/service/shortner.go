@@ -49,13 +49,13 @@ func stringWithCharset(length int) string {
 
 // repo interface to interact with storage
 type SiteRepository interface {
-	GetByAlias(alias model.ShortURL) (model.Site, error)
-	StoreSite(site model.Site) (model.ShortURL, error)
-	GetByURL(url model.URL) (model.Site, error)
+	GetByAlias(ctx context.Context, alias model.ShortURL) (model.Site, error)
+	StoreSite(ctx context.Context, site model.Site) (model.ShortURL, error)
+	GetByURL(ctx context.Context, url model.URL) (model.Site, error)
 	Ping(ctx context.Context) error
 	Close() error
 	BatchStoreSites(ctx context.Context, sites []model.Site, genAlias func() model.ShortURL) error
-	GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error)
+	GetByUser(ctx context.Context, authorID uuid.UUID) ([]model.UserSitesResponseItem, error)
 	Delete(ctx context.Context, aliases []model.ShortURL, user model.User) error
 	GetStats(ctx context.Context) (model.StatsResponse, error)
 }
@@ -119,8 +119,8 @@ func (s *Shortner) Enqueue(task DeleteTask) {
 }
 
 // Get отдает ссылку на сайт по укороченному алиасу, логируя факт отдачи пользователю в систему аудита при успешном возвращении НЕудаленного сайта
-func (s *Shortner) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
-	site, err := s.repository.GetByAlias(alias)
+func (s *Shortner) Get(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+	site, err := s.repository.GetByAlias(ctx, alias)
 	if err != nil {
 		if errors.Is(err, repository.ErrSiteNotFound) {
 			return model.Site{}, fmt.Errorf("%w: %w", ErrURLNotFound, err)
@@ -148,12 +148,15 @@ func (s *Shortner) Get(alias model.ShortURL, userID uuid.UUID) (model.Site, erro
 //   - model.ShortUrl: сгенерированный или уже существующий короткий алиас (например, "aB34ef7X").
 //   - error: nil при успехе; repository.ErrSiteExists при дубликате оригинального URL;
 //     системная ошибка, если лимит попыток исчерпан или недоступно хранилище.
-func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error) {
+func (s *Shortner) Short(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error) {
 	// нормализуем URL независимо от транспорта
 	url = url.Normalize()
 	// Запускаем цикл оптимистичной вставки с лимитом итераций (Go 1.22+ синтаксис).
 	// Fail-Fast: защищает горутину от зависания и DoS-эффекта при системных сбоях.
 	for range maxShortenRetries {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		// Генерируем случайный текстовый идентификатор на стеке горутины
 		alias := model.ShortURL(stringWithCharset(8))
 
@@ -165,7 +168,7 @@ func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error)
 
 		// Выполняем строго один атомарный запрос к репозиторию.
 		// Новая сигнатура StoreSite возвращает (model.ShortUrl, error) из-под своего Lock.
-		existingAlias, err := s.repository.StoreSite(site)
+		existingAlias, err := s.repository.StoreSite(ctx, site)
 		if err == nil {
 			s.notifyAudit(audit.ActionShorten, string(url), user.ID)
 			return alias, nil // Новая ссылка успешно создана и сохранена
@@ -246,8 +249,8 @@ func (s *Shortner) BatchShort(ctx context.Context, items []model.BatchPostReques
 	return responseItems, nil
 }
 
-func (s *Shortner) GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
-	return s.repository.GetByUser(authorID)
+func (s *Shortner) GetByUser(ctx context.Context, authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+	return s.repository.GetByUser(ctx, authorID)
 }
 
 func (s *Shortner) deleteWorker(workerID int) {

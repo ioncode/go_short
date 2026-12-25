@@ -14,7 +14,7 @@ import (
 
 // ShortService определяет интерфейс для бизнес-логики одиночного сокращения ссылок.
 type ShortService interface {
-	Short(url model.URL, user model.User) (model.ShortURL, error)
+	Short(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error)
 }
 
 // BatchShortService определяет интерфейс для бизнес-логики пакетного сокращения ссылок.
@@ -45,7 +45,7 @@ func Post(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http.Ha
 			return
 		}
 
-		alias, err := s.Short(model.URL(rawURL), model.User{ID: userID})
+		alias, err := s.Short(req.Context(), model.URL(rawURL), model.User{ID: userID})
 		respStatus := http.StatusCreated
 		if err != nil {
 			if errors.Is(err, service.ErrURLAlreadyExists) {
@@ -97,7 +97,7 @@ func APIPost(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http
 		}
 
 		// 2. Бизнес-логика
-		alias, err := s.Short(requestModel.URL, model.User{ID: userID})
+		alias, err := s.Short(req.Context(), requestModel.URL, model.User{ID: userID})
 		respStatus := http.StatusCreated
 		if err != nil {
 			if errors.Is(err, service.ErrURLAlreadyExists) {

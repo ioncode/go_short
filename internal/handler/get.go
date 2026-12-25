@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 
@@ -14,7 +15,7 @@ import (
 
 // Fetcher определяет интерфейс для поиска сайта по короткому алиасу.
 type Fetcher interface {
-	Get(alias model.ShortURL, userID uuid.UUID) (model.Site, error)
+	Get(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error)
 }
 
 // Get обрабатывает HTTP-запросы GET /{alias} для редиректа на оригинальный URL.
@@ -27,7 +28,7 @@ func Get(s Fetcher) http.HandlerFunc {
 		}
 		path := chi.URLParam(req, "alias")
 		alias := model.ShortURL(path)
-		site, err := s.Get(alias, userID)
+		site, err := s.Get(req.Context(), alias, userID)
 		if err != nil {
 			http.Error(res, string(alias)+": "+err.Error(), http.StatusBadRequest)
 			return
@@ -44,7 +45,7 @@ func Get(s Fetcher) http.HandlerFunc {
 
 // UserLinksFetcher определяет интерфейс для получения списка всех сайтов конкретного пользователя.
 type UserLinksFetcher interface {
-	GetByUser(userID uuid.UUID) ([]model.UserSitesResponseItem, error)
+	GetByUser(ctx context.Context, userID uuid.UUID) ([]model.UserSitesResponseItem, error)
 }
 
 // GetUserSites возвращает JSON-список всех сокращенных ссылок авторизованного пользователя.
@@ -60,7 +61,7 @@ func GetUserSites(s UserLinksFetcher, shortBaseURL *url.URL, codec *httpcodec.Co
 			return
 		}
 
-		records, err := s.GetByUser(userID)
+		records, err := s.GetByUser(req.Context(), userID)
 		if err != nil {
 			writeJSONError(res, err.Error(), http.StatusInternalServerError, codec)
 			return

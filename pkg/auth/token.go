@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/securecookie"
-	"github.com/ioncode/go_short/pkg/http/request/payload"
+	"github.com/ioncode/go_short/pkg/payload"
 )
 
 var (

@@ -9,7 +9,7 @@ import (
 
 	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/pkg/auth"
-	"github.com/ioncode/go_short/pkg/http/request/payload"
+	"github.com/ioncode/go_short/pkg/payload"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -58,7 +58,7 @@ func UnaryAuthInterceptor(tm *auth.TokenManager) grpc.UnaryServerInterceptor {
 			}
 		}
 
-		payload.SetAuthorIDToContext(ctx, userID)
+		payload.SetAuthorID(ctx, userID)
 		return handler(ctx, req)
 	}
 }

@@ -17,7 +17,7 @@ import (
 	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
 	"github.com/ioncode/go_short/pkg/auth"
-	"github.com/ioncode/go_short/pkg/http/request/payload"
+	"github.com/ioncode/go_short/pkg/payload"
 	"github.com/ioncode/go_short/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -191,7 +191,7 @@ func (m *mockShortenerService) GetByUser(ctx context.Context, userID uuid.UUID) 
 func contextWithUserID(id uuid.UUID) context.Context {
 	container := payload.Get()
 	ctx := context.WithValue(context.Background(), payload.PayloadContextKey, container)
-	payload.SetAuthorIDToContext(ctx, id)
+	payload.SetAuthorID(ctx, id)
 	return ctx
 }
 

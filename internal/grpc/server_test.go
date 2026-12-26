@@ -57,13 +57,20 @@ func startTestGRPCServer(t *testing.T, enableTLS bool) (string, *tls.Config) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	serveErrCh := make(chan error, 1)
 	go func() {
-		_ = srv.Serve(lis)
+		serveErrCh <- srv.Serve(lis)
 	}()
 
 	t.Cleanup(func() {
 		srv.Stop()
-		_ = repo.Close()
+		_ = lis.Close()
+
+		if serveErr := <-serveErrCh; serveErr != nil && !errors.Is(serveErr, grpc.ErrServerStopped) {
+			t.Errorf("неожиданная ошибка работы gRPC-сервера: %v", serveErr)
+		}
+
+		require.NoError(t, repo.Close())
 	})
 
 	return lis.Addr().String(), tlsCfg

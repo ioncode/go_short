@@ -17,10 +17,6 @@ var (
 	// ErrUserNotFound возвращается, если идентификатор пользователя отсутствует
 	// в контейнере контекста запроса.
 	ErrUserNotFound = auth.ErrUserNotFound
-
-	// ErrEmptyCookieMsg возвращается, когда сессионная кука присутствует в запросе,
-	// но её значение пустое.
-	ErrEmptyCookieMsg = errors.New("cookie is present but value is empty")
 )
 
 const cookieName = "user_id"
@@ -84,39 +80,4 @@ func (am *AuthMiddleware) EnsureUserHasID(next http.Handler) http.Handler {
 		payload.SetAuthorID(r, userID)
 		next.ServeHTTP(w, r)
 	})
-}
-
-func (am *AuthMiddleware) extractUserID(r *http.Request) (uuid.UUID, error) {
-	cookie, err := r.Cookie(cookieName)
-	if err != nil {
-		return uuid.Nil, err
-	}
-
-	if cookie.Value == "" {
-		return uuid.Nil, ErrEmptyCookieMsg
-	}
-
-	return am.tm.DecodeToken(cookie.Value)
-}
-
-func (am *AuthMiddleware) issueNewUserSession(w http.ResponseWriter) (uuid.UUID, error) {
-	userID := uuid.New()
-
-	encoded, err := am.tm.EncodeToken(userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-
-	newCookie := &http.Cookie{
-		Name:     cookieName,
-		Value:    encoded,
-		Path:     "/",
-		Expires:  time.Now().Add(365 * 24 * time.Hour),
-		HttpOnly: true,
-		Secure:   false,
-		SameSite: http.SameSiteLaxMode,
-	}
-
-	http.SetCookie(w, newCookie)
-	return userID, nil
 }

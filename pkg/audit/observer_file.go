@@ -50,7 +50,7 @@ func (f *FileObserver) OnRequest(ctx context.Context, e Event) {
 			zap.Error(err),
 			zap.Int64("event_ts", e.TS),
 			zap.String("action", string(e.Action)),
-			zap.String("path", e.Path),
+			zap.String("url", e.URL),
 		)
 	}
 }

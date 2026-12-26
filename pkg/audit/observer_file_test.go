@@ -35,13 +35,10 @@ func TestFileObserver_Success(t *testing.T) {
 
 	// 3. Формируем тестовое событие
 	event := Event{
-		TS:         time.Now().Unix(),
-		UserID:     ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
-		Action:     ActionShorten,
-		URL:        "https://example.com",
-		Method:     "POST",
-		Path:       "/",
-		StatusCode: 201,
+		TS:     time.Now().Unix(),
+		UserID: ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
+		Action: ActionShorten,
+		URL:    "https://example.com",
 	}
 
 	// Вызываем метод записи
@@ -75,11 +72,6 @@ func TestFileObserver_Success(t *testing.T) {
 	}
 	if readEvent.URL != event.URL {
 		t.Errorf("URL не совпадает. Ожидалось %s, получено %s", event.URL, readEvent.URL)
-	}
-
-	// Важная проверка тегов json:"-": технические HTTP-поля ДОЛЖНЫ быть пустыми
-	if readEvent.Method != "" || readEvent.Path != "" || readEvent.StatusCode != 0 {
-		t.Errorf("Поля с тегом json:\"-\" утекли в файл. Содержимое: %+v", readEvent)
 	}
 }
 
@@ -120,13 +112,10 @@ func BenchmarkFileObserver_SingleThread(b *testing.B) {
 	defer func() { _ = observer.Close() }()
 
 	event := Event{
-		TS:         time.Now().Unix(),
-		UserID:     ptr(uuid.New()),
-		Action:     ActionShorten,
-		URL:        "https://example.com",
-		Method:     "POST",
-		Path:       "/api/shorten",
-		StatusCode: 201,
+		TS:     time.Now().Unix(),
+		UserID: ptr(uuid.New()),
+		Action: ActionShorten,
+		URL:    "https://example.com",
 	}
 
 	ctx := context.Background()
@@ -149,13 +138,10 @@ func BenchmarkFileObserver_Parallel(b *testing.B) {
 	defer func() { _ = observer.Close() }()
 
 	event := Event{
-		TS:         time.Now().Unix(),
-		UserID:     new(uuid.UUID),
-		Action:     ActionFollow,
-		URL:        "https://example.com",
-		Method:     "GET",
-		Path:       "/alias",
-		StatusCode: 307,
+		TS:     time.Now().Unix(),
+		UserID: new(uuid.UUID),
+		Action: ActionFollow,
+		URL:    "https://example.com",
 	}
 
 	ctx := context.Background()

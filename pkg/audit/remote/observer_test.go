@@ -94,13 +94,10 @@ func TestRemoteObserver_Lifecycle_Synctest(t *testing.T) {
 
 	// Инициализируем тестовое событие с полями, которые ДОЛЖНЫ и НЕ ДОЛЖНЫ улететь в сеть
 	event := audit.Event{
-		TS:         time.Now().Unix(),
-		UserID:     ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
-		Action:     "shorten",
-		URL:        "https://example.com",
-		Method:     "POST",         // json:"-"
-		Path:       "/api/shorten", // json:"-"
-		StatusCode: 201,            // json:"-"
+		TS:     time.Now().Unix(),
+		UserID: ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
+		Action: "shorten",
+		URL:    "https://example.com",
 	}
 
 	// Флаг управления состоянием эмулируемого сервера аудита (работает / упал)

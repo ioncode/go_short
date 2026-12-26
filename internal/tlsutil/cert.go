@@ -57,7 +57,7 @@ func NewSelfSignedConfig(serverAddr, baseURLHost string) (*tls.Config, error) {
 
 	return &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
-		MinVersion:   tls.VersionTLS12,
+		MinVersion:   tls.VersionTLS13,
 	}, nil
 }
 

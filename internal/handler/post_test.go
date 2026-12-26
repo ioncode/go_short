@@ -23,10 +23,11 @@ type MockService struct {
 	MockShort func(url string) (string, error)
 }
 
-func (m *MockService) Short(url model.URL, user model.User) (model.ShortURL, error) {
-	alias, error := m.MockShort(string(url))
-	return model.ShortURL(alias), error
+func (m *MockService) Short(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error) {
+	alias, err := m.MockShort(string(url))
+	return model.ShortURL(alias), err
 }
+
 func TestPost(t *testing.T) {
 
 	_, err := config.ParseFlags([]string{})
@@ -70,7 +71,7 @@ func TestPost(t *testing.T) {
 			handler := handler.Post(service, bu, codec)
 
 			// 1. Создаем контекст с payload и получаем функцию очистки
-			ctx, teardown := newTestContextWithPayload(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e"))
+			ctx, teardown := newTestContextWithPayload(t.Context(), uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e"))
 
 			// 2. Гарантируем возврат структуры в пул сразу после завершения текущего тест-кейса
 			defer teardown()
@@ -97,12 +98,12 @@ func TestPost(t *testing.T) {
 
 // newTestContextWithPayload инициализирует чистый Payload из пула, наполняет его
 // переданным userID и возвращает контекст вместе с функцией очистки (teardown).
-func newTestContextWithPayload(userID uuid.UUID) (context.Context, func()) {
+func newTestContextWithPayload(baseCtx context.Context, userID uuid.UUID) (context.Context, func()) {
 	// 1. Берем ОДИН контейнер из реального пула пакета payload
 	p := payload.Get()
 
 	// 2. Инициализируем базовый контекст с этим контейнером
-	ctx := context.WithValue(context.Background(), payload.PayloadContextKey, p)
+	ctx := context.WithValue(baseCtx, payload.PayloadContextKey, p)
 
 	// 3. Создаем временный запрос, чтобы безопасно вызвать экспортируемый API: payload.SetAuthorID
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "/", nil)

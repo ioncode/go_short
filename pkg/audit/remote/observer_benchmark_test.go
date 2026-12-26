@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/ioncode/go_short/pkg/http/audit"
+	"github.com/ioncode/go_short/pkg/audit"
 
 	"go.uber.org/zap"
 )
@@ -37,13 +37,10 @@ func BenchmarkRemoteObserver_SingleThread(b *testing.B) {
 	observer.client.SetTransport(&mockTransportB{})
 
 	event := audit.Event{
-		TS:         time.Now().Unix(),
-		UserID:     ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
-		Action:     "shorten",
-		URL:        "https://some-very-long-and-complex-url-to-stress-test-json-marshaler.com",
-		Method:     "POST",
-		Path:       "/api/shorten",
-		StatusCode: 201,
+		TS:     time.Now().Unix(),
+		UserID: ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
+		Action: "shorten",
+		URL:    "https://some-very-long-and-complex-url-to-stress-test-json-marshaler.com",
 	}
 
 	ctx := context.Background()
@@ -66,13 +63,10 @@ func BenchmarkRemoteObserver_Parallel(b *testing.B) {
 	observer.client.SetTransport(&mockTransportB{})
 
 	event := audit.Event{
-		TS:         time.Now().Unix(),
-		UserID:     ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
-		Action:     "follow",
-		URL:        "https://example.com",
-		Method:     "GET",
-		Path:       "/alias",
-		StatusCode: 307,
+		TS:     time.Now().Unix(),
+		UserID: ptr(uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")),
+		Action: "follow",
+		URL:    "https://example.com",
 	}
 
 	ctx := context.Background()

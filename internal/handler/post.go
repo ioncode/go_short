@@ -7,15 +7,14 @@ import (
 	"net/url"
 
 	"github.com/ioncode/go_short/internal/model"
-	"github.com/ioncode/go_short/internal/repository"
-	"github.com/ioncode/go_short/pkg/http/audit"
+	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/pkg/http/auth"
 	"github.com/ioncode/httpcodec"
 )
 
 // ShortService определяет интерфейс для бизнес-логики одиночного сокращения ссылок.
 type ShortService interface {
-	Short(url model.URL, user model.User) (model.ShortURL, error)
+	Short(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error)
 }
 
 // BatchShortService определяет интерфейс для бизнес-логики пакетного сокращения ссылок.
@@ -46,10 +45,10 @@ func Post(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http.Ha
 			return
 		}
 
-		alias, err := s.Short(model.URL(rawURL), model.User{ID: userID})
+		alias, err := s.Short(req.Context(), model.URL(rawURL), model.User{ID: userID})
 		respStatus := http.StatusCreated
 		if err != nil {
-			if errors.Is(err, repository.ErrSiteExists) {
+			if errors.Is(err, service.ErrURLAlreadyExists) {
 				respStatus = http.StatusConflict
 			} else {
 				http.Error(res, err.Error(), http.StatusBadRequest)
@@ -61,10 +60,6 @@ func Post(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http.Ha
 		u := *shortBaseURL
 		u.Path = string(alias)
 		resultURL := u.String()
-
-		// Фиксация атрибутов в слое аудита
-		audit.SetAction(req, audit.ActionShorten)
-		audit.SetURL(req, rawURL)
 
 		// Отправляем текстовый ответ в сеть
 		res.Header().Set("Content-Type", "text/plain")
@@ -102,10 +97,10 @@ func APIPost(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http
 		}
 
 		// 2. Бизнес-логика
-		alias, err := s.Short(requestModel.URL, model.User{ID: userID})
+		alias, err := s.Short(req.Context(), requestModel.URL, model.User{ID: userID})
 		respStatus := http.StatusCreated
 		if err != nil {
-			if errors.Is(err, repository.ErrSiteExists) {
+			if errors.Is(err, service.ErrURLAlreadyExists) {
 				respStatus = http.StatusConflict
 			} else {
 				writeJSONError(res, err.Error(), http.StatusBadRequest, codec)
@@ -120,11 +115,7 @@ func APIPost(s ShortService, shortBaseURL *url.URL, codec *httpcodec.Codec) http
 			Result: u.String(),
 		}
 
-		// 4. Фиксация атрибутов в слое аудита
-		audit.SetAction(req, audit.ActionShorten)
-		audit.SetURL(req, string(requestModel.URL))
-
-		// 5. Симметричная потоковая отправка JSON-ответа из пула jsonPool
+		// 4. Симметричная потоковая отправка JSON-ответа из пула jsonPool
 		// Заголовок Content-Type: application/json выставляется внутри кодека принудительно
 		codec.WriteJSON(res, respStatus, &result)
 	}

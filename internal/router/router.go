@@ -2,34 +2,35 @@ package router
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/gorilla/securecookie"
 	"github.com/ioncode/go_short/internal/config"
 	"github.com/ioncode/go_short/internal/config/db"
-	"github.com/ioncode/go_short/internal/handler"
+	grpcserver "github.com/ioncode/go_short/internal/grpc"
 	"github.com/ioncode/go_short/internal/logger"
 	"github.com/ioncode/go_short/internal/repository"
 	"github.com/ioncode/go_short/internal/service"
 	"github.com/ioncode/go_short/internal/tlsutil"
 	"github.com/ioncode/go_short/pkg"
-	"github.com/ioncode/go_short/pkg/http/audit"
-	"github.com/ioncode/go_short/pkg/http/audit/remote"
+	"github.com/ioncode/go_short/pkg/audit"
+	"github.com/ioncode/go_short/pkg/audit/remote"
+	tokenauth "github.com/ioncode/go_short/pkg/auth"
 	"github.com/ioncode/go_short/pkg/http/auth"
-	"github.com/ioncode/go_short/pkg/http/request/payload"
-	"github.com/ioncode/httpcodec"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc"
 )
 
 // Оставляем общую мидлварь только для CORS (ставим на весь роутер)
@@ -49,10 +50,19 @@ func corsMiddleware(next http.Handler) http.Handler {
 // Применяет оптимизацию middleware логирования на этапе инициализации в зависимости
 // от установленного в конфигурации уровня логирования.
 func Serve(ctx context.Context, config *config.Config) error {
-	router, repo, auditor := SetupRouter(ctx, config)
+	router, repo, auditor, svc, tokenManager, err := initCore(ctx, config)
+	if err != nil {
+		if repo != nil {
+			_ = repo.Close()
+		}
+		return err
+	}
 	defer func() {
-		_ = repo.Close()
+		if closeErr := repo.Close(); closeErr != nil {
+			logger.Log.Error("Ошибка при закрытии БД", zap.Error(closeErr))
+		}
 	}()
+
 	// По умолчанию отдаем чистый роутер без накладных расходов логгера
 	var finalHandler = router
 
@@ -69,51 +79,102 @@ func Serve(ctx context.Context, config *config.Config) error {
 	// Создаем локальную группу ошибок для отслеживания параллельных процессов веб-слоя
 	eg, localCtx := errgroup.WithContext(ctx)
 
+	var (
+		tlsCfg *tls.Config
+	)
 	// Настраиваем TLS до запуска горутин, чтобы сразу вернуть ошибку при сбое генерации
 	if config.EnableHTTPS {
-		tlsCfg, err := tlsutil.NewSelfSignedConfig(config.ServerAddress, config.ShortBaseURL.Hostname())
+		tlsCfg, err = tlsutil.NewSelfSignedConfig(config.ServerAddress, config.ShortBaseURL.Hostname())
 		if err != nil {
 			return fmt.Errorf("ошибка генерации TLS конфигурации: %w", err)
 		}
 		srv.TLSConfig = tlsCfg
 	}
+	grpcSrv := grpcserver.NewServer(svc, config.ShortBaseURL, tokenManager, tlsCfg)
 
-	// 1. Запуск HTTP/HTTPS-сервера
+	// Открываем оба сокета синхронно до запуска горутин (fail-fast при занятом порте)
+	httpLis, err := net.Listen("tcp", config.ServerAddress)
+	if err != nil {
+		return fmt.Errorf("ошибка привязки HTTP-адреса %s: %w", config.ServerAddress, err)
+	}
+
+	grpcLis, err := net.Listen("tcp", config.GRPCServerAddress)
+	if err != nil {
+		_ = httpLis.Close()
+		return fmt.Errorf("ошибка привязки gRPC-адреса %s: %w", config.GRPCServerAddress, err)
+	}
+
+	// 1. Запуск HTTP/HTTPS-сервера на готовом listener
 	eg.Go(func() error {
 		if config.EnableHTTPS {
-			logger.Log.Info("Запуск HTTPS сервера", zap.String("address", config.ServerAddress))
-			if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Log.Info("Запуск HTTPS сервера", zap.String("address", httpLis.Addr().String()))
+			if err := srv.ServeTLS(httpLis, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return fmt.Errorf("ошибка запуска HTTPS сервера: %w", err)
 			}
 			return nil
 		}
 
-		logger.Log.Info("Запуск HTTP сервера", zap.String("address", config.ServerAddress))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Log.Info("Запуск HTTP сервера", zap.String("address", httpLis.Addr().String()))
+		if err := srv.Serve(httpLis); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("ошибка запуска HTTP сервера: %w", err)
 		}
 		return nil
 	})
 
-	// 2. Ожидание сигнала отмены контекста и последующий Graceful Shutdown
+	// 2. Запуск gRPC-сервера на готовом listener
+	eg.Go(func() error {
+		logger.Log.Info("Запуск gRPC сервера", zap.String("address", grpcLis.Addr().String()))
+		if err := grpcSrv.Serve(grpcLis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			return fmt.Errorf("ошибка запуска gRPC сервера: %w", err)
+		}
+		return nil
+	})
+
+	// 3. Параллельный Graceful Shutdown по <-localCtx.Done()
 	eg.Go(func() error {
 		<-localCtx.Done()
 
-		var shutdownErr error
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-		// Останавливаем HTTP-сервер
-		httpCtx, cancelHTTP := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancelHTTP()
-		if err := srv.Shutdown(httpCtx); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("ошибка остановки HTTP сервера: %w", err))
-		}
+		var (
+			wg      sync.WaitGroup
+			httpErr error
+		)
 
-		// Останавливаем аудитор
+		// Параллельно запускаем плавную остановку HTTP-сервера
+		wg.Go(func() {
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				httpErr = fmt.Errorf("остановка HTTP-сервера: %w", err)
+			}
+		})
+
+		// Параллельно запускаем плавную остановку gRPC-сервера с принудительным Stop по общему дедлайну
+		grpcDone := make(chan struct{})
+		go func() {
+			grpcSrv.GracefulStop()
+			close(grpcDone)
+		}()
+
+		wg.Go(func() {
+			select {
+			case <-grpcDone:
+			case <-shutdownCtx.Done():
+				logger.Log.Warn("Таймаут плавной остановки gRPC-сервера, активные запросы будут принудительно прерваны")
+				grpcSrv.Stop()
+				<-grpcDone
+			}
+		})
+
+		wg.Wait()
+
+		var errs error
+		errs = errors.Join(errs, httpErr)
 		if err := auditor.Shutdown(5 * time.Second); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("ошибка остановки аудитора: %w", err))
+			errs = errors.Join(errs, fmt.Errorf("остановка подсистемы аудита: %w", err))
 		}
 
-		return shutdownErr
+		return errs
 	})
 
 	// Ждем завершения процессов веб-компонента.
@@ -134,9 +195,17 @@ func Serve(ctx context.Context, config *config.Config) error {
 //     DoS-защиты периметра и ограничивает капы буферов выделения памяти во избежание OOM.
 //  5. Формирует цепочку глобальных Middleware и монтирует эндпоинты API.
 //
-// Возвращает готовый к работе http.Handler, интерфейс хранилища и инстанс аудитора
-// для последующего контроля их жизненного цикла.
-func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor) {
+// Возвращает готовый к работе http.Handler, интерфейс хранилища, инстанс аудитора
+// для последующего контроля их жизненного цикла и ошибку инициализации.
+func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, error) {
+	h, repo, auditor, _, _, err := initCore(ctx, config)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return h, repo, auditor, nil
+}
+
+func initCore(ctx context.Context, config *config.Config) (http.Handler, service.SiteRepository, *audit.Auditor, *service.Shortner, *tokenauth.TokenManager, error) {
 	var repo service.SiteRepository
 	if config.DataBaseDSN == "" {
 		repo = repository.NewMapRepository(config.StoragePath)
@@ -173,12 +242,13 @@ func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, serv
 	// Теперь securecookie работает с бинарным UUID напрямую!
 	sc.SetSerializer(pkg.UUIDCodec{})
 
-	authMiddleware := auth.NewAuthMiddleware(sc)
-
-	service := service.NewShortner(repo)
+	tokenManager := tokenauth.NewTokenManager(sc)
+	authMiddleware := auth.NewAuthMiddleware(tokenManager)
 
 	// Передаем родительский ctx в аудитор
 	auditor := audit.New(ctx, logger.Log, 500, 4)
+
+	service := service.NewShortner(repo, auditor)
 
 	// Динамически подключаем аудит в файл, если передан параметр
 	if config.AuditFile != "" {
@@ -202,43 +272,6 @@ func SetupRouter(ctx context.Context, config *config.Config) (http.Handler, serv
 		}
 	}
 
-	// 1. Инициализируем кодек v0.0.4 через Functional Options.
-	// Выставляем жесткий лимит входящего тела в 8 КБ (8192 байта) для защиты от OOM.
-	// Настраиваем лимиты очистки мусора Keep-Alive сокетов и капы буферов ответов.
-	codec := httpcodec.New(
-		8192,
-		httpcodec.WithMaxTrashRead(64*1024), // Очистка до 64 КБ для сохранения Keep-Alive сессий
-		httpcodec.WithInitJSONBufferCap(4*1024),  // Старт буфера ответа с 4 КБ
-		httpcodec.WithMaxJSONBufferCap(256*1024), // Защита от OOM: жесткий лимит буфера ответа 256 КБ
-	)
-
-	// 2. Собираем базовую цепочку Middleware.
-	// codec.Middleware() автоматически синхронизирует MaxBytesReader сокета под лимит 8 КБ
-	router := chi.NewRouter().With(
-		payload.Middleware,
-		pkg.GzipMiddleware,
-		corsMiddleware,
-		codec.Middleware(), // Автоматическая DoS-защита периметра на уровне сокета
-		authMiddleware.EnsureUserHasID,
-	)
-	// 3. Регистрируем эндпоинты и пробрасываем кодек как зависимость во все POST-фабрики
-	router.With(auditor.Middleware).Get("/{alias}", handler.Get(service))
-	router.Get("/ping", handler.Ping(repo))
-
-	// Текстовый эндпоинт (Вход: text/plain, Выход: text/plain)
-	router.With(chiMiddleware.AllowContentType("text/plain"), auditor.Middleware).Post("/", handler.Post(service, config.ShortBaseURL, codec))
-
-	// Одиночный REST API эндпоинт (Вход: JSON, Выход: JSON)
-	router.With(chiMiddleware.AllowContentType("application/json"), auditor.Middleware).Post("/api/shorten", handler.APIPost(service, config.ShortBaseURL, codec))
-
-	// Пакетный REST API эндпоинт батчей (Вход: JSON-массив, Выход: JSON-массив)
-	router.With(chiMiddleware.AllowContentType("application/json")).Post("/api/shorten/batch", handler.APIPostBatch(service, config.ShortBaseURL, codec))
-
-	// Список сайтов пользователя (Выход: JSON-массив)
-	router.Get("/api/user/urls", handler.GetUserSites(service, config.ShortBaseURL, codec))
-
-	// запрос на пакетное удаление ссылок пользователя (Вход: JSON-массив, Выход: JSON-ошибка авторизации или заголовк 202)
-	router.Delete("/api/user/urls", handler.AsyncDeleteUserSites(service, codec))
-
-	return router, repo, auditor
+	router, err := buildHTTPRouter(config, repo, service, authMiddleware)
+	return router, repo, auditor, service, tokenManager, err
 }

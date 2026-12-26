@@ -109,15 +109,19 @@ func (r *MapRepository) addIndexes(sitePtr *model.Site) {
 // параллельных запросов на чтение (GET) выполняться без задержек.
 // Если алиас найден, возвращается копия структуры model.Site. Если алиас
 // отсутствует в базе, возвращается пустая структура и ошибка ErrSiteNotFound.
-func (r *MapRepository) GetByAlias(alias model.ShortURL) (model.Site, error) {
+func (r *MapRepository) GetByAlias(ctx context.Context, alias model.ShortURL) (model.Site, error) {
+	if err := ctx.Err(); err != nil {
+		return model.Site{}, err
+	}
+
 	r.mutex.RLock() // Разрешаем параллельное конкурентное чтение
 	defer r.mutex.RUnlock()
 
 	sitePtr, ok := r.sites[alias]
 	if ok {
-		// Разыменовываем указатель, возвращая изолированную копию структуры во внешний код
 		return *sitePtr, nil
 	}
+
 	return model.Site{}, ErrSiteNotFound
 }
 
@@ -141,7 +145,10 @@ func (r *MapRepository) GetByAlias(alias model.ShortURL) (model.Site, error) {
 //   - error: nil при успешном сохранении; ErrAliasConflict, если сгенерированная строка
 //     совпала с чужим алиасом; ErrSiteExists, если длинный URL уже сокращен;
 //     системная ошибка при сбое записи на диск.
-func (r *MapRepository) StoreSite(site model.Site) (model.ShortURL, error) {
+func (r *MapRepository) StoreSite(ctx context.Context, site model.Site) (model.ShortURL, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
@@ -227,15 +234,19 @@ func (r *MapRepository) BatchStoreSites(ctx context.Context, sites []model.Site,
 // СТАЛО: Мгновенное извлечение значения из хэш-индекса r.urls за время O(1).
 // Метод защищен RLock, что исключает деградацию производительности E2E-бенчмарков
 // на этапе проверки дубликатов в сервисе сокращателя ссылок.
-func (r *MapRepository) GetByURL(url model.URL) (model.Site, error) {
+func (r *MapRepository) GetByURL(ctx context.Context, url model.URL) (model.Site, error) {
+	if err := ctx.Err(); err != nil {
+		return model.Site{}, err
+	}
+
 	r.mutex.RLock() // Разрешаем параллельное конкурентное чтение
 	defer r.mutex.RUnlock()
 
-	// Мгновенный поиск по хэш-мапе вместо тяжелого цикла
 	sitePtr, ok := r.urls[url]
 	if ok {
 		return *sitePtr, nil
 	}
+
 	return model.Site{}, ErrSiteNotFound
 }
 
@@ -264,7 +275,10 @@ func (r *MapRepository) Ping(ctx context.Context) error {
 // БЫЛО: Линейный поиск O(N), который сканировал всю базу данных при каждом запросе.
 // СТАЛО: Извлечение готового среза альясов из индекса r.userUrls за O(1).
 // Если у пользователя нет ссылок, метод возвращает (nil, nil) без аллокаций памяти.
-func (r *MapRepository) GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+func (r *MapRepository) GetByUser(ctx context.Context, authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.mutex.RLock() // Разрешаем параллельное конкурентное чтение
 	defer r.mutex.RUnlock()
 
@@ -358,4 +372,22 @@ func (r *MapRepository) flushToFile() error {
 		return err
 	}
 	return writer.Flush()
+}
+
+// GetStats возвращает количество сокращённых URL и уникальных пользователей в RAM-хранилище.
+//
+// Метод использует разделяемую блокировку RLock и выполняется за константное время O(1),
+// обращаясь напрямую к длинам внутренних хэш-индексов без аллокаций памяти.
+func (r *MapRepository) GetStats(ctx context.Context) (model.StatsResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return model.StatsResponse{}, err
+	}
+
+	r.mutex.RLock()
+	defer r.mutex.RUnlock()
+
+	return model.StatsResponse{
+		URLs:  len(r.sites),
+		Users: len(r.userUrls),
+	}, nil
 }

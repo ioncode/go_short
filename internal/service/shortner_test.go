@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
@@ -21,7 +22,7 @@ func TestMapShortner_Short(t *testing.T) {
 		_ = repo.Close()
 		_ = os.RemoveAll("test_storage.json")
 	})
-	_, _ = repo.StoreSite(model.Site{
+	_, _ = repo.StoreSite(context.Background(), model.Site{
 		URL:      "ya.ru",
 		ShortURL: "123",
 	})
@@ -43,8 +44,8 @@ func TestMapShortner_Short(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := service.NewShortner(tt.r)
-			got, gotErr := s.Short(tt.URL, model.User{ID: uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")})
+			s := service.NewShortner(tt.r, nil)
+			got, gotErr := s.Short(context.Background(), tt.URL, model.User{ID: uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e")})
 			if gotErr != nil && !errors.Is(gotErr, repository.ErrSiteExists) {
 				if !tt.wantErr {
 					t.Errorf("Short() failed: %v", gotErr)
@@ -71,7 +72,7 @@ func TestMapShortner_Get(t *testing.T) {
 		URL:      "ya.ru",
 		ShortURL: "123",
 	}
-	_, _ = repo.StoreSite(site)
+	_, _ = repo.StoreSite(context.Background(), site)
 	tests := []struct {
 		name    string
 		r       service.SiteRepository
@@ -95,8 +96,8 @@ func TestMapShortner_Get(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := service.NewShortner(tt.r)
-			got, gotErr := s.Get(tt.alias)
+			s := service.NewShortner(tt.r, nil)
+			got, gotErr := s.Get(context.Background(), tt.alias, uuid.MustParse("f2a2f7ef-bfd5-44be-ba21-fc91af79733e"))
 			if gotErr != nil {
 				if !tt.wantErr {
 					t.Errorf("Get() failed: %v", gotErr)

@@ -102,8 +102,8 @@ func (a *Auditor) Notify(event Event) {
 	for _, receiverName := range droppedReceivers {
 		a.logger.Warn("Очередь приемника переполнена, событие для него пропущено",
 			zap.String("receiver", receiverName),
-			zap.String("method", event.Method),
-			zap.String("path", event.Path),
+			zap.String("action", string(event.Action)),
+			zap.String("URL", event.URL),
 		)
 	}
 }

@@ -14,7 +14,7 @@ func Benchmark_E2E_Get_Alias(b *testing.B) {
 	env := initBenchEnv(b)
 
 	targetAlias := model.ShortURL("yandex")
-	_, err := env.Repo.StoreSite(model.Site{
+	_, err := env.Repo.StoreSite(b.Context(), model.Site{
 		ShortURL: targetAlias,
 		URL:      "https://yandex.ru",
 	})
@@ -56,7 +56,7 @@ func Benchmark_E2E_GetUserSites(b *testing.B) {
 	// База чистая! Вставка пройдет мгновенно за O(1)
 	for i := 1; i <= 5; i++ {
 		idxStr := strconv.Itoa(i)
-		_, err := env.Repo.StoreSite(model.Site{
+		_, err := env.Repo.StoreSite(b.Context(), model.Site{
 			ShortURL: model.ShortURL("get_user_alias_" + idxStr),
 			URL:      model.URL("https://get-user-sites.com" + idxStr),
 			UserID:   env.UserID,

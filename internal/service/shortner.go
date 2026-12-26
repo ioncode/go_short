@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"math/rand/v2"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ioncode/go_short/internal/model"
 	"github.com/ioncode/go_short/internal/repository"
+	"github.com/ioncode/go_short/pkg/audit"
 )
 
 const (
@@ -20,6 +22,14 @@ const (
 	// maxShortenRetries определяет максимальное количество попыток
 	// генерации уникального алиаса при коллизиях в конкурентной среде.
 	maxShortenRetries = 3
+)
+
+var (
+	// ErrURLAlreadyExists возвращается, когда сокращаемый URL уже присутствует в хранилище.
+	ErrURLAlreadyExists = errors.New("url already exists")
+
+	// ErrURLNotFound возвращается, когда запрашиваемый короткий алиас не найден в хранилище.
+	ErrURLNotFound = errors.New("url not found")
 )
 
 // stringWithCharset генерирует псевдослучайную строку заданной длины,
@@ -39,14 +49,15 @@ func stringWithCharset(length int) string {
 
 // repo interface to interact with storage
 type SiteRepository interface {
-	GetByAlias(alias model.ShortURL) (model.Site, error)
-	StoreSite(site model.Site) (model.ShortURL, error)
-	GetByURL(url model.URL) (model.Site, error)
+	GetByAlias(ctx context.Context, alias model.ShortURL) (model.Site, error)
+	StoreSite(ctx context.Context, site model.Site) (model.ShortURL, error)
+	GetByURL(ctx context.Context, url model.URL) (model.Site, error)
 	Ping(ctx context.Context) error
 	Close() error
 	BatchStoreSites(ctx context.Context, sites []model.Site, genAlias func() model.ShortURL) error
-	GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error)
+	GetByUser(ctx context.Context, authorID uuid.UUID) ([]model.UserSitesResponseItem, error)
 	Delete(ctx context.Context, aliases []model.ShortURL, user model.User) error
+	GetStats(ctx context.Context) (model.StatsResponse, error)
 }
 
 type DeleteTask struct {
@@ -54,10 +65,16 @@ type DeleteTask struct {
 	Author  model.User
 }
 
+// EventNotifier определяет интерфейс асинхронного приёмника событий аудита.
+type EventNotifier interface {
+	Notify(event audit.Event)
+}
+
 // service struct
 type Shortner struct {
 	repository SiteRepository
 	taskChan   chan DeleteTask // Общий канал-приемник (результат Fan-In)
+	auditor    EventNotifier
 }
 
 // пул воркеров для асинхронного удаления
@@ -67,9 +84,10 @@ const deleteWorkerCount = 10
 const deleteBuffer = 10
 
 // service constructor with DI
-func NewShortner(r SiteRepository) *Shortner {
+func NewShortner(r SiteRepository, auditor EventNotifier) *Shortner {
 	s := &Shortner{
 		repository: r,
+		auditor:    auditor,
 		taskChan:   make(chan DeleteTask, deleteBuffer),
 	}
 	for i := range deleteWorkerCount {
@@ -79,12 +97,41 @@ func NewShortner(r SiteRepository) *Shortner {
 	return s
 }
 
+func (s *Shortner) notifyAudit(action audit.Action, targetURL string, userID uuid.UUID) {
+	if s.auditor == nil {
+		return
+	}
+	var uidPtr *uuid.UUID
+	if userID != uuid.Nil {
+		uidCopy := userID
+		uidPtr = &uidCopy
+	}
+	s.auditor.Notify(audit.Event{
+		TS:     time.Now().Unix(),
+		Action: action,
+		URL:    targetURL,
+		UserID: uidPtr,
+	})
+}
+
 func (s *Shortner) Enqueue(task DeleteTask) {
 	s.taskChan <- task
 }
 
-func (s *Shortner) Get(alias model.ShortURL) (model.Site, error) {
-	return s.repository.GetByAlias(alias)
+// Get отдает ссылку на сайт по укороченному алиасу, логируя факт отдачи пользователю в систему аудита при успешном возвращении НЕудаленного сайта
+func (s *Shortner) Get(ctx context.Context, alias model.ShortURL, userID uuid.UUID) (model.Site, error) {
+	site, err := s.repository.GetByAlias(ctx, alias)
+	if err != nil {
+		if errors.Is(err, repository.ErrSiteNotFound) {
+			return model.Site{}, fmt.Errorf("%w: %w", ErrURLNotFound, err)
+		}
+		return model.Site{}, err
+	}
+
+	if !site.DeletedFlag {
+		s.notifyAudit(audit.ActionFollow, string(site.URL), userID)
+	}
+	return site, nil
 }
 
 // Short выполняет конкурентное высокопроизводительное сокращение оригинального URL.
@@ -101,10 +148,15 @@ func (s *Shortner) Get(alias model.ShortURL) (model.Site, error) {
 //   - model.ShortUrl: сгенерированный или уже существующий короткий алиас (например, "aB34ef7X").
 //   - error: nil при успехе; repository.ErrSiteExists при дубликате оригинального URL;
 //     системная ошибка, если лимит попыток исчерпан или недоступно хранилище.
-func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error) {
+func (s *Shortner) Short(ctx context.Context, url model.URL, user model.User) (model.ShortURL, error) {
+	// нормализуем URL независимо от транспорта
+	url = url.Normalize()
 	// Запускаем цикл оптимистичной вставки с лимитом итераций (Go 1.22+ синтаксис).
 	// Fail-Fast: защищает горутину от зависания и DoS-эффекта при системных сбоях.
 	for range maxShortenRetries {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		// Генерируем случайный текстовый идентификатор на стеке горутины
 		alias := model.ShortURL(stringWithCharset(8))
 
@@ -116,15 +168,17 @@ func (s *Shortner) Short(url model.URL, user model.User) (model.ShortURL, error)
 
 		// Выполняем строго один атомарный запрос к репозиторию.
 		// Новая сигнатура StoreSite возвращает (model.ShortUrl, error) из-под своего Lock.
-		existingAlias, err := s.repository.StoreSite(site)
+		existingAlias, err := s.repository.StoreSite(ctx, site)
 		if err == nil {
+			s.notifyAudit(audit.ActionShorten, string(url), user.ID)
 			return alias, nil // Новая ссылка успешно создана и сохранена
 		}
 
 		// Сценарий А: Оригинальный URL уже существует в базе (параллельный запрос выиграл гонку)
 		if errors.Is(err, repository.ErrSiteExists) {
+			s.notifyAudit(audit.ActionShorten, string(url), user.ID)
 			// Возвращаем ранее созданный алиас и ошибку-маркер для хэндлера (HTTP 409 Conflict)
-			return existingAlias, err
+			return existingAlias, fmt.Errorf("%w: %w", ErrURLAlreadyExists, err)
 		}
 
 		// Сценарий Б: Сгенерированная строка совпала с чужим алиасом в базе (редчайшая коллизия)
@@ -161,7 +215,7 @@ func (s *Shortner) BatchShort(ctx context.Context, items []model.BatchPostReques
 
 		newSites[i] = model.Site{
 			CorrelationID: items[i].CorrelationID,
-			URL:           items[i].URL,
+			URL:           items[i].URL.Normalize(),
 			ShortURL:      alias,
 			UserID:        user.ID,
 		}
@@ -195,8 +249,8 @@ func (s *Shortner) BatchShort(ctx context.Context, items []model.BatchPostReques
 	return responseItems, nil
 }
 
-func (s *Shortner) GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
-	return s.repository.GetByUser(authorID)
+func (s *Shortner) GetByUser(ctx context.Context, authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+	return s.repository.GetByUser(ctx, authorID)
 }
 
 func (s *Shortner) deleteWorker(workerID int) {
@@ -217,4 +271,9 @@ func (s *Shortner) processDeleteTask(workerID int, task DeleteTask) {
 	}
 
 	log.Printf("[Worker %d] Soft-deleted %d items for author %s", workerID, len(task.Aliases), task.Author.ID)
+}
+
+// GetStats возвращает количество сокращённых URL и уникальных пользователей.
+func (s *Shortner) GetStats(ctx context.Context) (model.StatsResponse, error) {
+	return s.repository.GetStats(ctx)
 }

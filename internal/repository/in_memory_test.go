@@ -41,8 +41,8 @@ func TestMapRepository_GetByUrl(t *testing.T) {
 				_ = r.Close()
 				_ = os.RemoveAll("test_storage.json")
 			})
-			_, _ = r.StoreSite(tt.want)
-			got, gotError := r.GetByURL(tt.url)
+			_, _ = r.StoreSite(t.Context(), tt.want)
+			got, gotError := r.GetByURL(t.Context(), tt.url)
 			if gotError != nil {
 				if !tt.wantError {
 					t.Errorf("GetByUrl() failed: %v", gotError)
@@ -92,8 +92,8 @@ func TestMapRepository_GetByAlias(t *testing.T) {
 				_ = r.Close()
 				_ = os.RemoveAll("test_storage.json")
 			})
-			_, _ = r.StoreSite(tt.want)
-			got, gotErr := r.GetByAlias(tt.alias)
+			_, _ = r.StoreSite(t.Context(), tt.want)
+			got, gotErr := r.GetByAlias(t.Context(), tt.alias)
 			if gotErr != nil {
 				if !tt.wantErr {
 					t.Errorf("GetByAlias() failed: %v", gotErr)
@@ -142,12 +142,12 @@ func TestMapRepository_StoreSite(t *testing.T) {
 				_ = r.Close()
 				_ = os.RemoveAll("test_storage.json")
 			})
-			_, _ = r.StoreSite(model.Site{
+			_, _ = r.StoreSite(t.Context(), model.Site{
 				URL:      "yandex.ru",
 				ShortURL: "sfdsfgd",
 			})
 
-			_, gotErr := r.StoreSite(tt.site)
+			_, gotErr := r.StoreSite(t.Context(), tt.site)
 			if gotErr != nil {
 				if !tt.wantErr {
 					t.Errorf("StoreSite() failed: %v", gotErr)

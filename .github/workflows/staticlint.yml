@@ -28,7 +28,7 @@ jobs:
         run: go build -o staticlint ./cmd/staticlint
 
       - name: Run staticlint on project
-        run: ./staticlint ./...
+        run: ./staticlint $(go list ./... | grep -v '/proto$')
 
       - name: Clean up binary
         if: always()

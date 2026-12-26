@@ -28,8 +28,8 @@ func (r *PostgresSitesRepository) Ping(ctx context.Context) error {
 	return r.db.PingContext(ctx)
 }
 
-func (r *PostgresSitesRepository) GetByAlias(alias model.ShortURL) (model.Site, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func (r *PostgresSitesRepository) GetByAlias(ctx context.Context, alias model.ShortURL) (model.Site, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	row := r.db.QueryRowContext(ctx,
 		"SELECT url, is_deleted "+
@@ -48,8 +48,8 @@ func (r *PostgresSitesRepository) GetByAlias(alias model.ShortURL) (model.Site, 
 	return site, nil
 }
 
-func (r *PostgresSitesRepository) GetByURL(url model.URL) (model.Site, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func (r *PostgresSitesRepository) GetByURL(ctx context.Context, url model.URL) (model.Site, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	row := r.db.QueryRowContext(ctx,
 		"SELECT short_url "+
@@ -68,8 +68,8 @@ func (r *PostgresSitesRepository) GetByURL(url model.URL) (model.Site, error) {
 	return site, nil
 }
 
-func (r *PostgresSitesRepository) GetByUser(authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func (r *PostgresSitesRepository) GetByUser(ctx context.Context, authorID uuid.UUID) ([]model.UserSitesResponseItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
 	records := []model.UserSitesResponseItem{}
@@ -99,8 +99,8 @@ func (r *PostgresSitesRepository) GetByUser(authorID uuid.UUID) ([]model.UserSit
 	return records, nil
 }
 
-func (r *PostgresSitesRepository) StoreSite(site model.Site) (model.ShortURL, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func (r *PostgresSitesRepository) StoreSite(ctx context.Context, site model.Site) (model.ShortURL, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
 	// Направляем ON CONFLICT строго на индекс оригинального URL (idx_sites_url).
@@ -362,4 +362,20 @@ func (r *PostgresSitesRepository) isShortURLCollision(err error) bool {
 		}
 	}
 	return false
+}
+
+// GetStats возвращает количество сокращённых URL и уникальных пользователей из PostgreSQL.
+func (r *PostgresSitesRepository) GetStats(ctx context.Context) (model.StatsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	query := `SELECT COUNT(*), COUNT(DISTINCT user_id) FROM sites;`
+
+	var stats model.StatsResponse
+	err := r.db.QueryRowContext(ctx, query).Scan(&stats.URLs, &stats.Users)
+	if err != nil {
+		return model.StatsResponse{}, fmt.Errorf("postgres: get stats error: %w", err)
+	}
+
+	return stats, nil
 }

@@ -1,0 +1,32 @@
+package grpcserver
+
+import (
+	"crypto/tls"
+	"net/url"
+
+	"github.com/ioncode/go_short/pkg/auth"
+	"github.com/ioncode/go_short/proto"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+// NewServer собирает сконфигурированный gRPC-сервер с перехватчиком авторизации
+// и опциональным шифрованием TLS.
+func NewServer(
+	svc ShortenerService,
+	baseURL *url.URL,
+	tm *auth.TokenManager,
+	tlsCfg *tls.Config,
+) *grpc.Server {
+	opts := []grpc.ServerOption{
+		grpc.UnaryInterceptor(UnaryAuthInterceptor(tm)),
+	}
+	if tlsCfg != nil {
+		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsCfg)))
+	}
+
+	srv := grpc.NewServer(opts...)
+	proto.RegisterShortenerServiceServer(srv, NewShortenerServer(svc, baseURL))
+
+	return srv
+}

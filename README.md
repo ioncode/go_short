@@ -167,7 +167,23 @@ go build -ldflags "-X main.buildVersion=1.0.0 -X 'main.buildDate=$(date -u +%Y-%
 
 Приложение поддерживает настройку через переменные окружения, флаги командной строки и JSON-файл. Приоритет параметров (от высшего к низшему): **переменные окружения → флаги CLI → JSON-файл → значения по умолчанию**.
 
-Для локального запуска с файлом конфигурации:
+### Доступные параметры
+
+| Параметр | Флаг CLI | Переменная окружения | Поле в JSON | Значение по умолчанию | Описание |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Адрес HTTP-сервера | `-a` | `SERVER_ADDRESS` | `server_address` | `:8080` | Адрес и порт запуска HTTP/HTTPS-сервера |
+| Адрес gRPC-сервера | `-g` | `GRPC_SERVER_ADDRESS` | `grpc_server_address` | `:3200` | Адрес и порт запуска gRPC-сервера |
+| Базовый URL | `-b` | `BASE_URL` | `base_url` | `http://localhost:8080/` | Базовый адрес для формируемых коротких ссылок |
+| Файл хранилища | `-f` | `FILE_STORAGE_PATH` | `file_storage_path` | `storage.json` | Путь к файлу резервного хранения ссылок на диске |
+| Строка подключения к БД | `-d` | `DATABASE_DSN` | `database_dsn` | `""` | DSN для подключения к PostgreSQL |
+| Файл журнала аудита | `-audit-file` | `AUDIT_FILE` | `audit_file` | `""` | Путь к локальному файлу для записи событий аудита |
+| URL приёмника аудита | `-audit-url` | `AUDIT_URL` | `audit_url` | `""` | Внешний HTTP-эндпоинт для отправки событий аудита |
+| Режим HTTPS / TLS | `-s` | `ENABLE_HTTPS` | `enable_https` | `false` | Включение TLS для HTTP и gRPC серверов |
+| Доверенная подсеть (CIDR) | `-t` | `TRUSTED_SUBNET` | `trusted_subnet` | `""` | Подсеть, из которой разрешён доступ к `/api/internal/stats` (при пустом значении доступ закрыт для всех) |
+| Файл конфигурации | `-c`, `-config` | `CONFIG` | — | `""` | Путь к JSON-файлу конфигурации |
+
+### Запуск с файлом конфигурации
+
 1. Скопируйте шаблон `config.example.json` в `config.json`:
    ```bash
    cp config.example.json config.json
@@ -177,4 +193,3 @@ go build -ldflags "-X main.buildVersion=1.0.0 -X 'main.buildDate=$(date -u +%Y-%
    ```bash
    go run ./cmd/shortener -c config.json
    ```
-

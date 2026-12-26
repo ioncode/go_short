@@ -1,9 +1,11 @@
 {
   "server_address": ":8080",
+  "grpc_server_address": ":3200",
   "base_url": "http://localhost:8080",
   "file_storage_path": "storage.json",
   "database_dsn": "",
   "audit_file": "audit.json",
   "audit_url": "",
-  "enable_https": false
+  "enable_https": false,
+  "trusted_subnet": ""
 }

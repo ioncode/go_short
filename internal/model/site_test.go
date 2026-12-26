@@ -21,9 +21,9 @@ func TestURL_Normalize(t *testing.T) {
 			want:  "https://example.com",
 		},
 		{
-			name:  "приведение верхнего и смешанного регистра к нижнему",
-			input: "https://Example.COM",
-			want:  "https://example.com",
+			name:  "приведение схемы и хоста к нижнему регистру с сохранением регистра пути и query",
+			input: "https://Example.COM/Docs/Install?ID=AbC",
+			want:  "https://example.com/Docs/Install?ID=AbC",
 		},
 		{
 			name:  "удаление пробелов и переводов строк по краям",
